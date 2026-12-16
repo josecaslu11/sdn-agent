@@ -6,6 +6,7 @@ backups/*
 !backups/.gitkeep
 logs/*
 !logs/.gitkeep
+data/
 *.key
 *.vault
 *.enc

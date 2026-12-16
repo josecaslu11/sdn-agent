@@ -62,6 +62,35 @@ sdnctl show R1 "show ip ospf neighbor"
 sdnctl show R1 "configure terminal"   # bloqueado por la lista blanca
 ```
 
+### Flujo de cambios con aprobación humana
+
+```bash
+# 1. Propuesta (la crea el agente o una persona); no toca el router
+sdnctl propose R1 -c "interface Ethernet0/2" -c "no ip access-group FILTRO-LAN in" \
+  -r "Quitar ACL que bloquea ICMP" \
+  -v "R1|ping 172.16.4.10 source Ethernet0/2|Success rate is [1-9]"
+
+sdnctl changes                # lista de propuestas
+sdnctl change <id>            # detalle
+sdnctl approve <id>           # confirma -> respaldo unix:pre-<id>.cfg -> aplica -> verifica
+sdnctl rollback <id>          # configure replace unix:pre-<id>.cfg force
+sdnctl reject <id>
+sdnctl restore R4             # vuelve a unix:golden.cfg
+sdnctl log                    # bitácora (logs/audit.jsonl)
+```
+
+Las propuestas nunca aceptan `reload`, `write`, cambios de usuarios, `line vty`, `ip ssh`,
+`no router ospf` ni cambios en la interfaz de gestión Ethernet0/3. Si el router rechaza un
+comando, el cambio se revierte automáticamente.
+
+### Fallas del lab
+
+```bash
+sdnctl fault list
+sdnctl fault break 3
+sdnctl fault fix 3
+```
+
 ## Pruebas
 
 ```bash
@@ -72,5 +101,6 @@ pytest
 
 - [x] Southbound con Netmiko, lista blanca, filtro de secretos y credenciales cifradas
 - [ ] Agente con Claude Agent SDK
-- [ ] Flujo de cambios: aprobación, respaldo, verificación y rollback
-- [ ] Login de la CLI y bitácora
+- [x] Flujo de cambios: aprobación, respaldo, verificación y rollback
+- [x] Bitácora JSONL y fallas del lab
+- [ ] Login de la CLI

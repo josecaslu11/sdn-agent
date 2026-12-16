@@ -9,7 +9,7 @@ description = "Orquestador SDN con agente de IA (Claude Agent SDK) para un lab d
 requires-python = ">=3.10"
 dependencies = [
   "netmiko>=4.3",
-  "paramiko>=3.4,<4",
+  "paramiko>=3.4,<4",   # IOL solo soporta KEX SHA-1, que Paramiko 4+ eliminó
   "typer>=0.12",
   "rich>=13",
   "cryptography>=42",
