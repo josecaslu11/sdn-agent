@@ -1,0 +1,20 @@
+# Secretos y datos locales: NUNCA al repositorio
+.env
+secrets/*
+!secrets/.gitkeep
+backups/*
+!backups/.gitkeep
+logs/*
+!logs/.gitkeep
+*.key
+*.vault
+*.enc
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/

@@ -1,0 +1,14 @@
+# Inventario del lab. SIN credenciales: esas van cifradas en secrets/credentials.enc
+defaults:
+  device_type: cisco_ios
+  port: 22
+
+routers:
+  R1:
+    host: 10.99.99.11
+  R2:
+    host: 10.99.99.12
+  R3:
+    host: 10.99.99.13
+  R4:
+    host: 10.99.99.14
