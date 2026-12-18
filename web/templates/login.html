@@ -3,14 +3,14 @@
 <div class="login-wrap">
   <div class="card">
     <div class="logo">sdnctl</div>
-    <p class="muted" style="margin-top:0">Control de la red de laboratorio</p>
+    <p class="muted" style="margin-top:0">Control del laboratorio de red SDN</p>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
     <form method="post" action="/login">
       <label class="field"><span class="label">Usuario</span>
         <input name="username" required autofocus></label>
       <label class="field"><span class="label">Contraseña</span>
         <input name="password" type="password" required></label>
-      <button class="btn" style="width:100%">Entrar</button>
+      <button class="btn big" style="width:100%">Entrar</button>
     </form>
   </div>
 </div>

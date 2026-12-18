@@ -1,7 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Fallas del lab</h2>
-<p class="muted" style="margin-top:0">Crea una falla a propósito para probar al agente. Reparar la restaura con la configuración buena (golden).</p>
+<div class="page-head">
+  <h2>Fallas del lab</h2>
+  <p>Crea una falla a propósito para probar al agente. <b>Romper</b> daña la configuración de un router. <b>Reparar</b> la restaura.</p>
+</div>
+
+<div class="help">
+  <span class="ico">🧪</span>
+  <div>
+    <b>Orden de la prueba</b>
+    <ol>
+      <li>Presiona <b>Romper</b> en una falla.</li>
+      <li>Ve a <b>Diagnóstico</b> y escribe el síntoma de esa falla (columna <i>Síntoma</i>).</li>
+      <li>Aprueba la propuesta en <b>Propuestas</b>.</li>
+      <li>Vuelve aquí y presiona <b>Reparar</b> para dejar el lab limpio.</li>
+    </ol>
+  </div>
+</div>
+
 <table>
   <tr><th>#</th><th>Categoría</th><th>Routers</th><th>Síntoma para el agente</th><th>Acciones</th></tr>
   {% for f in items %}

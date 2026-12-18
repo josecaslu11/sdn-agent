@@ -1,20 +1,37 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Diagnóstico con el agente</h2>
-<div class="card">
-  <p class="muted" style="margin-top:0">Escribe solo el síntoma. El agente consulta los routers y registra propuestas, pero no aplica nada.</p>
-  <form method="post" action="/diagnostico" class="row"
-        data-busy="Diagnosticando... el agente puede tardar hasta un minuto.">
-    <input name="symptom" value="{{ symptom }}" placeholder="Ej.: VPC6 no puede salir de su red" required>
-    <button class="btn">Diagnosticar</button>
-  </form>
+<div class="page-head">
+  <h2>Diagnóstico con el agente</h2>
+  <p>Describe el síntoma y el agente revisa los routers por su cuenta. Después te propone un cambio, pero no aplica nada.</p>
 </div>
+
+<div class="help info">
+  <span class="ico">💡</span>
+  <div>
+    <b>Escribe solo el síntoma, no la causa.</b>
+    El agente consulta los routers y crea una propuesta en estado <b>pendiente</b>. Tú decides si la apruebas en la pantalla Propuestas.
+  </div>
+</div>
+
+<div class="card">
+  <form method="post" action="/diagnostico"
+        data-busy="Diagnosticando... el agente puede tardar hasta un minuto.">
+    <label class="field"><span class="label">Síntoma</span>
+      <div class="row">
+        <input name="symptom" value="{{ symptom }}" placeholder="Ej.: VPC6 no puede salir de su red" required>
+        <button class="btn big">Diagnosticar</button>
+      </div>
+    </label>
+  </form>
+  <p class="muted" style="margin:6px 0 0;font-size:13px">Tarda cerca de un minuto. No vuelvas a presionar el botón mientras aparece el aviso de procesando.</p>
+</div>
+
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 {% if result %}
 <div class="card">
-  <div class="label">Resultado</div>
+  <div class="label">Resultado del agente</div>
   <pre>{{ result }}</pre>
-  <a href="/propuestas">Ver propuestas →</a>
+  <a class="link" href="/propuestas">Ver propuestas →</a>
 </div>
 {% endif %}
 {% endblock %}

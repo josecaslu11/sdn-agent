@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Bitácora</h2>
-<p class="muted" style="margin-top:0">Últimos 100 eventos, del más reciente al más antiguo.</p>
+<div class="page-head">
+  <h2>Bitácora</h2>
+  <p>Registro de todo lo que se hizo: quién entró, qué diagnosticó el agente y qué cambios se aprobaron. Muestra los últimos 100 eventos, del más reciente al más antiguo.</p>
+</div>
 <table>
   <tr><th>Fecha (UTC)</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr>
   {% for e in events %}
