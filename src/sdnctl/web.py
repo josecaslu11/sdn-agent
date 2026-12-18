@@ -1,6 +1,6 @@
 """Interfaz web de sdnctl (parte de la compañera).
 
-Usa exactamente las mismas funciones que la CLI: auth, devices, agent, changes y audit.
+Usa las mismas funciones que la CLI: auth, devices, agent, changes, faults y audit.
 No duplica lógica. Corre solo en la IP de Tailscale de la VM.
 """
 import asyncio
@@ -14,17 +14,18 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import ROOT, agent, audit, auth, changes, devices
+from . import ROOT, agent, audit, auth, changes, devices, faults
 from .redact import redact
 
 ROUTERS = ["R1", "R2", "R3", "R4"]
 STATUS_COMMANDS = ["show ip interface brief", "show ip ospf neighbor"]
+ACTIVE = {"/": "estado", "/diagnostico": "diagnostico", "/propuestas": "propuestas",
+          "/fallas": "fallas", "/bitacora": "bitacora"}
 
 templates = Jinja2Templates(directory=str(ROOT / "web" / "templates"))
 
 app = FastAPI(title="sdnctl web")
 SESSION_SECONDS = int(os.getenv("SDN_WEB_SESSION_MIN", "30")) * 60
-
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.getenv("SDN_WEB_SECRET") or secrets.token_urlsafe(32),
@@ -40,8 +41,7 @@ def _user(request: Request) -> str | None:
 def _page(request: Request, name: str, **context):
     context.setdefault("msg", request.query_params.get("msg"))
     context["user"] = _user(request)
-    context["active"] = {"/": "estado", "/diagnostico": "diagnostico",
-                         "/propuestas": "propuestas", "/bitacora": "bitacora"}.get(request.url.path, "")
+    context["active"] = ACTIVE.get(request.url.path, "")
     return templates.TemplateResponse(request, name, context)
 
 
@@ -50,6 +50,8 @@ def _to(url: str, msg: str | None = None) -> RedirectResponse:
         url += "?msg=" + quote(msg)
     return RedirectResponse(url, status_code=303)
 
+
+# ---------------------------------------------------------------- sesión
 
 @app.get("/login")
 async def login_form(request: Request):
@@ -75,6 +77,8 @@ async def logout(request: Request):
     return _to("/login")
 
 
+# ---------------------------------------------------------------- estado
+
 @app.get("/")
 async def status(request: Request):
     if not _user(request):
@@ -92,6 +96,8 @@ async def status(request: Request):
         rows.append({"router": router, "outputs": list(zip(STATUS_COMMANDS, results))})
     return _page(request, "status.html", rows=rows)
 
+
+# ---------------------------------------------------------------- diagnóstico
 
 @app.get("/diagnostico")
 async def diagnose_form(request: Request):
@@ -112,12 +118,65 @@ async def diagnose(request: Request, symptom: str = Form(...)):
     return _page(request, "diagnostico.html", symptom=symptom, result=result, error=error)
 
 
+# ---------------------------------------------------------------- fallas
+
+@app.get("/fallas")
+async def faults_page(request: Request):
+    if not _user(request):
+        return _to("/login")
+    items = [{"n": n, **f} for n, f in faults.FAULTS.items()]
+    return _page(request, "fallas.html", items=items)
+
+
+@app.post("/fallas/{n}/break")
+async def fault_break(request: Request, n: int):
+    if not _user(request):
+        return _to("/login")
+    try:
+        if n not in faults.FAULTS:
+            return _to("/fallas", f"La falla {n} no existe")
+        f = await run_in_threadpool(faults.break_fault, n)
+        return _to("/fallas", f"Falla {n} creada: {f['category']}")
+    except Exception as exc:
+        return _to("/fallas", f"Error al crear la falla {n}: {exc}")
+
+
+@app.post("/fallas/{n}/fix")
+async def fault_fix(request: Request, n: int):
+    if not _user(request):
+        return _to("/login")
+    try:
+        if n not in faults.FAULTS:
+            return _to("/fallas", f"La falla {n} no existe")
+        f = await run_in_threadpool(faults.fix_fault, n)
+        return _to("/fallas", f"Falla {n} reparada: {f['category']}")
+    except Exception as exc:
+        return _to("/fallas", f"Error al reparar la falla {n}: {exc}")
+
+
+# ---------------------------------------------------------------- propuestas
+
 @app.get("/propuestas")
 async def proposals(request: Request):
     if not _user(request):
         return _to("/login")
     items = await run_in_threadpool(changes.list_proposals)
     return _page(request, "propuestas.html", items=items, revertible=changes.REVERTIBLE)
+
+
+@app.get("/propuestas/{pid}")
+async def proposal_detail(request: Request, pid: str):
+    if not _user(request):
+        return _to("/login")
+    try:
+        p = await run_in_threadpool(changes.load_proposal, pid)
+    except Exception as exc:
+        return _to("/propuestas", f"No se pudo abrir {pid}: {exc}")
+    for check in p.get("check_results", []):
+        check["output"] = redact(check.get("output", ""))
+    if p.get("apply_output"):
+        p["apply_output"] = redact(p["apply_output"])
+    return _page(request, "propuesta.html", p=p, revertible=changes.REVERTIBLE)
 
 
 async def _act(request: Request, pid: str, action, label: str):
@@ -152,6 +211,8 @@ async def reject(request: Request, pid: str, note: str = Form("")):
     except Exception as exc:
         return _to("/propuestas", f"Error al rechazar {pid}: {exc}")
 
+
+# ---------------------------------------------------------------- bitácora
 
 @app.get("/bitacora")
 async def log(request: Request):

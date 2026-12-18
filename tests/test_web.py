@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from sdnctl import agent, audit, auth, changes, devices, web
+from sdnctl import agent, audit, auth, changes, devices, faults, web
 
 PASSWORD = "contraseña-de-prueba-larga"
 SECRET_CONFIG = "username admin secret 9 $9$HASHSECRETO\nhostname R1"
@@ -112,3 +112,61 @@ def test_logout_cierra_la_sesion(client):
     r = client.get("/", follow_redirects=False)
     assert r.status_code == 303
     assert r.headers["location"] == "/login"
+
+
+def test_fallas_lista_las_tres(client):
+    login(client)
+    r = client.get("/fallas")
+    assert r.status_code == 200
+    assert "VPC6 no puede salir de su red" in r.text
+    assert "Romper" in r.text
+
+
+def test_romper_falla_llama_a_faults(client, monkeypatch):
+    llamadas = []
+    monkeypatch.setattr(faults, "break_fault", lambda n: llamadas.append(n) or {})
+    login(client)
+    r = client.post("/fallas/3/break", follow_redirects=False)
+    assert r.status_code == 303
+    assert llamadas == [3]
+
+
+def test_restaurar_falla_llama_a_faults(client, monkeypatch):
+    llamadas = []
+    monkeypatch.setattr(faults, "fix_fault", lambda n: llamadas.append(n) or {})
+    login(client)
+    client.post("/fallas/2/fix", follow_redirects=False)
+    assert llamadas == [2]
+
+
+def test_falla_inexistente_no_hace_nada(client, monkeypatch):
+    llamadas = []
+    monkeypatch.setattr(faults, "break_fault", lambda n: llamadas.append(n) or {})
+    login(client)
+    client.post("/fallas/9/break", follow_redirects=False)
+    assert llamadas == []
+
+
+def test_detalle_muestra_las_verificaciones(client, env):
+    changes.PROPOSALS_DIR.mkdir(parents=True, exist_ok=True)
+    (changes.PROPOSALS_DIR / "p9.json").write_text(
+        '{"id":"p9","router":"R1","status":"fallo_verificacion","author":"agente","reason":"Causa",'
+        '"commands":["interface Ethernet0/0","shutdown"],"created_at":"2026-12-18T00:00:00+00:00",'
+        '"checks":[{"router":"R1","command":"ping 172.16.4.10","expect":"Success rate is [1-9]"}],'
+        '"check_results":[{"router":"R1","command":"ping 172.16.4.10","expect":"Success rate is [1-9]",'
+        '"passed":false,"output":"Success rate is 0 percent"}],'
+        '"history":[{"ts":"2026-12-18T00:01:00+00:00","event":"aprobada","user":"ana"}]}'
+    )
+    login(client)
+    r = client.get("/propuestas/p9")
+    assert r.status_code == 200
+    assert "Success rate is 0 percent" in r.text
+    assert "FALLÓ" in r.text
+    assert "Revertir" in r.text
+
+
+def test_aprobar_pide_confirmacion_y_muestra_indicador(client):
+    login(client)
+    r = client.get("/login")
+    assert 'id="busy"' in r.text
+    assert "Procesando" in r.text

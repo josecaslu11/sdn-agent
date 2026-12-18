@@ -3,7 +3,8 @@
 <h2>Diagnóstico con el agente</h2>
 <div class="card">
   <p class="muted" style="margin-top:0">Escribe solo el síntoma. El agente consulta los routers y registra propuestas, pero no aplica nada.</p>
-  <form method="post" action="/diagnostico" class="row">
+  <form method="post" action="/diagnostico" class="row"
+        data-busy="Diagnosticando... el agente puede tardar hasta un minuto.">
     <input name="symptom" value="{{ symptom }}" placeholder="Ej.: VPC6 no puede salir de su red" required>
     <button class="btn">Diagnosticar</button>
   </form>

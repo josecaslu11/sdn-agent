@@ -3,15 +3,14 @@
 <h2>Propuestas de cambio</h2>
 {% if not items %}
   <div class="card muted">No hay propuestas todavía.</div>
-{% endif %}
-{% if items %}
+{% else %}
 <table>
   <tr><th>ID</th><th>Router</th><th>Estado</th><th>Autor</th><th>Motivo</th><th>Comandos</th><th>Acciones</th></tr>
   {% for p in items %}
   {% set cls = {"pendiente": "b-warn", "verificado": "b-ok", "fallo_verificacion": "b-err",
                 "fallo_aplicacion": "b-err", "revertido": "b-mute", "rechazado": "b-mute"}.get(p.status, "b-mute") %}
   <tr>
-    <td><code>{{ p.id }}</code></td>
+    <td><a class="id" href="/propuestas/{{ p.id }}"><code>{{ p.id }}</code></a></td>
     <td><b>{{ p.router }}</b></td>
     <td><span class="badge {{ cls }}">{{ p.status }}</span></td>
     <td>{{ p.author }}</td>
@@ -19,14 +18,19 @@
     <td><pre>{{ p.commands | join("\n") }}</pre></td>
     <td style="white-space:nowrap">
       {% if p.status == "pendiente" %}
-        <form method="post" action="/propuestas/{{ p.id }}/approve" style="display:inline">
+        <form method="post" action="/propuestas/{{ p.id }}/approve" style="display:inline"
+              data-busy="Aplicando el cambio y verificando..."
+              onsubmit="return confirm('¿Aplicar esta propuesta en {{ p.router }}?')">
           <button class="btn ok">Aprobar</button>
         </form>
-        <form method="post" action="/propuestas/{{ p.id }}/reject" style="display:inline">
+        <form method="post" action="/propuestas/{{ p.id }}/reject" style="display:inline"
+              data-busy="Rechazando la propuesta...">
           <button class="btn danger">Rechazar</button>
         </form>
       {% elif p.status in revertible %}
-        <form method="post" action="/propuestas/{{ p.id }}/rollback" style="display:inline">
+        <form method="post" action="/propuestas/{{ p.id }}/rollback" style="display:inline"
+              data-busy="Revirtiendo al respaldo..."
+              onsubmit="return confirm('¿Revertir {{ p.router }} al respaldo de esta propuesta?')">
           <button class="btn dark">Revertir</button>
         </form>
       {% else %}

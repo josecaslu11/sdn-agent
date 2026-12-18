@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Fallas del lab</h2>
+<p class="muted" style="margin-top:0">Crea una falla a propósito para probar al agente. Reparar la restaura con la configuración buena (golden).</p>
+<table>
+  <tr><th>#</th><th>Categoría</th><th>Routers</th><th>Síntoma para el agente</th><th>Acciones</th></tr>
+  {% for f in items %}
+  <tr>
+    <td><b>{{ f.n }}</b></td>
+    <td>{{ f.category }}</td>
+    <td>{{ f.routers | join(", ") }}</td>
+    <td>{{ f.symptom }}</td>
+    <td style="white-space:nowrap">
+      <form method="post" action="/fallas/{{ f.n }}/break" style="display:inline"
+            data-busy="Creando la falla en el lab..."
+            onsubmit="return confirm('¿Crear la falla {{ f.n }} en el lab?')">
+        <button class="btn danger">Romper</button>
+      </form>
+      <form method="post" action="/fallas/{{ f.n }}/fix" style="display:inline"
+            data-busy="Restaurando la configuración buena...">
+        <button class="btn ok">Reparar</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

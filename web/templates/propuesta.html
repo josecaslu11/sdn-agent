@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+{% set cls = {"pendiente": "b-warn", "verificado": "b-ok", "fallo_verificacion": "b-err",
+              "fallo_aplicacion": "b-err", "revertido": "b-mute", "rechazado": "b-mute"}.get(p.status, "b-mute") %}
+<p><a href="/propuestas">← Volver a propuestas</a></p>
+<h2>Propuesta <code>{{ p.id }}</code></h2>
+
+<div class="card">
+  <p>
+    <span class="badge {{ cls }}">{{ p.status }}</span>
+    &nbsp; Router <b>{{ p.router }}</b> · Autor {{ p.author }} · Creada {{ p.created_at }}
+  </p>
+  <div class="label">Motivo</div>
+  <p>{{ p.reason }}</p>
+  <div class="label">Comandos a aplicar</div>
+  <pre>{{ p.commands | join("\n") }}</pre>
+</div>
+
+<div class="card">
+  <div class="label">Verificación</div>
+  {% if p.check_results %}
+  <table>
+    <tr><th>Router</th><th>Comando</th><th>Esperado</th><th>Resultado</th><th>Salida</th></tr>
+    {% for c in p.check_results %}
+    <tr>
+      <td>{{ c.router }}</td>
+      <td><code>{{ c.command }}</code></td>
+      <td><code>{{ c.expect }}</code></td>
+      <td>{% if c.passed %}<span class="pass">PASÓ</span>{% else %}<span class="fail">FALLÓ</span>{% endif %}</td>
+      <td><pre>{{ c.output }}</pre></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+    <p class="muted">Todavía no se ha verificado.</p>
+  {% endif %}
+</div>
+
+{% if p.apply_output %}
+<div class="card">
+  <div class="label">Salida al aplicar</div>
+  <pre>{{ p.apply_output }}</pre>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="label">Respaldo</div>
+  <p>{% if p.backup %}<code>{{ p.backup }}</code>{% else %}<span class="muted">No se ha tomado respaldo.</span>{% endif %}</p>
+  <div class="label">Historial</div>
+  <table>
+    <tr><th>Fecha (UTC)</th><th>Evento</th><th>Detalle</th></tr>
+    {% for h in p.history %}
+    <tr>
+      <td><code>{{ h.ts }}</code></td>
+      <td>{{ h.event }}</td>
+      <td><code>{{ h | tojson }}</code></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  {% if p.status == "pendiente" %}
+    <form method="post" action="/propuestas/{{ p.id }}/approve" style="display:inline"
+          data-busy="Aplicando el cambio y verificando..."
+          onsubmit="return confirm('¿Aplicar esta propuesta en {{ p.router }}?')">
+      <button class="btn ok">Aprobar</button>
+    </form>
+    <form method="post" action="/propuestas/{{ p.id }}/reject" style="display:inline"
+          data-busy="Rechazando la propuesta...">
+      <button class="btn danger">Rechazar</button>
+    </form>
+  {% elif p.status in revertible %}
+    <form method="post" action="/propuestas/{{ p.id }}/rollback" style="display:inline"
+          data-busy="Revirtiendo al respaldo..."
+          onsubmit="return confirm('¿Revertir {{ p.router }} al respaldo de esta propuesta?')">
+      <button class="btn dark">Revertir</button>
+    </form>
+  {% else %}
+    <span class="muted">No hay acciones disponibles para este estado.</span>
+  {% endif %}
+</div>
+{% endblock %}
