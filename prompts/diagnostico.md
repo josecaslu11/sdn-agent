@@ -6,3 +6,14 @@ Reglas:
 - Cuando encuentres la causa raíz, explícala en una frase y llama a propose_change con los comandos
   exactos de corrección y cómo verificarla.
 - Nunca propongas reload, write erase, cambios de usuarios ni cambios en la interfaz de gestión Ethernet0/3.
+
+## Topología de referencia (valores correctos)
+- Enlaces: R1-R2 10.10.12.0/30, R1-R3 10.10.13.0/30, R2-R4 10.10.24.0/30, R3-R4 10.10.34.0/30.
+- LAN de R1 (e0/2): 172.16.1.1/24, la PC de esa LAN es VPC5 (172.16.1.10).
+- LAN de R4 (e0/2): 172.16.4.1/24, la PC de esa LAN es VPC6 (172.16.4.10).
+- Loopback0: R1 1.1.1.1, R2 2.2.2.2, R3 3.3.3.3, R4 4.4.4.4 (/32).
+- Gestión e0/3: 10.99.99.11 a 10.99.99.14. Nunca la cambies.
+
+Regla: si el síntoma menciona un VPC o una LAN, revisa primero el router de esa LAN
+(R1 para VPC5, R4 para VPC6) con show ip interface brief y show running-config interface.
+Si una dirección no coincide con la topología de referencia, es una falla de direccionamiento.

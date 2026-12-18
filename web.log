@@ -1,0 +1,16 @@
+nohup: ignoring input
+INFO:     Started server process [3524]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://100.93.63.103:8000 (Press CTRL+C to quit)
+INFO:     100.74.67.8:49947 - "GET / HTTP/1.1" 303 See Other
+INFO:     100.74.67.8:49947 - "GET /login HTTP/1.1" 200 OK
+INFO:     100.74.67.8:60393 - "POST /login HTTP/1.1" 303 See Other
+INFO:     100.74.67.8:60393 - "GET / HTTP/1.1" 200 OK
+INFO:     100.74.67.8:62096 - "GET /diagnostico HTTP/1.1" 200 OK
+INFO:     100.74.67.8:62096 - "GET /propuestas HTTP/1.1" 200 OK
+INFO:     100.74.67.8:62096 - "GET /bitacora HTTP/1.1" 200 OK
+INFO:     100.74.67.8:65027 - "GET /diagnostico HTTP/1.1" 200 OK
+INFO:     100.74.67.8:65027 - "GET /propuestas HTTP/1.1" 200 OK
+INFO:     100.74.67.8:59481 - "GET /diagnostico HTTP/1.1" 200 OK
+INFO:     100.74.67.8:59481 - "GET / HTTP/1.1" 200 OK

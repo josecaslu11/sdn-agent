@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Estado de los routers</h2>
+<div class="grid">
+{% for row in rows %}
+  <div class="card">
+    <h3>{{ row.router }}</h3>
+    {% for command, output in row.outputs %}
+      <div class="label">{{ command }}</div>
+      <pre>{{ output }}</pre>
+    {% endfor %}
+  </div>
+{% endfor %}
+</div>
+{% endblock %}

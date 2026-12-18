@@ -18,7 +18,10 @@ Flujo de cambios (Jose):
 Fallas del lab (Jose):
   sdnctl fault list | fault break 1 | fault fix 1
 
-Pendientes (compañera): login, diagnose.
+Sesión y agente (compañera):
+  sdnctl user-add                crea un usuario de la CLI (contraseña con bcrypt)
+  sdnctl login | logout          sesión de 8 horas; approve/reject/rollback/restore la exigen
+  sdnctl diagnose "<síntoma>"    el agente consulta los routers y propone una corrección
 """
 import json
 from getpass import getpass
@@ -29,7 +32,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from . import audit, changes, devices, faults, vault
+from . import agent, audit, auth, changes, devices, faults, vault
 from .guard import CommandNotAllowed
 from .redact import redact
 
@@ -49,6 +52,13 @@ STATUS_COLOR = {
 def _fail(exc: Exception):
     console.print(f"[red]{escape(str(exc))}[/red]")
     raise typer.Exit(1)
+
+
+def _require_login() -> str:
+    try:
+        return auth.require_session()
+    except auth.AuthError as exc:
+        _fail(exc)
 
 
 def _status(s: str) -> str:
@@ -86,6 +96,53 @@ def vault_init():
     secret = getpass("Enable secret: ")
     vault.save_credentials(username, password, secret)
     console.print("[green]Credenciales cifradas en secrets/credentials.enc[/green]")
+
+
+@app.command("user-add")
+def user_add(username: str = typer.Option(..., "--user", "-u", prompt="Usuario")):
+    """Crea un usuario de la CLI."""
+    password = getpass("Contraseña nueva: ")
+    if password != getpass("Repite la contraseña: "):
+        _fail(auth.AuthError("Las contraseñas no coinciden"))
+    try:
+        auth.create_user(username, password)
+    except auth.AuthError as exc:
+        _fail(exc)
+    console.print(f"Usuario [bold]{escape(username)}[/bold] creado.")
+
+
+@app.command()
+def login(username: str = typer.Option(..., "--user", "-u", prompt="Usuario")):
+    """Inicia sesión en la CLI (dura 8 horas)."""
+    password = getpass("Contraseña: ")
+    try:
+        session = auth.login(username, password)
+    except auth.AuthError as exc:
+        _fail(exc)
+    console.print(f"Sesión iniciada como [bold]{escape(session['user'])}[/bold] "
+                  f"hasta {session['expires_at']}.")
+
+
+@app.command()
+def logout():
+    """Cierra la sesión de la CLI."""
+    auth.logout()
+    console.print("Sesión cerrada.")
+
+
+@app.command()
+def diagnose(symptom: str):
+    """El agente recibe solo el síntoma, consulta los routers y registra propuestas (no aplica nada)."""
+    user = _require_login()
+    console.print(f"[dim]Diagnóstico solicitado por {escape(user)}. Consultando la red...[/dim]")
+    try:
+        with console.status("El agente está diagnosticando..."):
+            result = agent.run_diagnosis(symptom)
+    except Exception as exc:  # errores del SDK, de la CLI de Claude o de la red
+        _fail(exc)
+    console.print(Panel(result or "(sin respuesta)", title="Diagnóstico", border_style="cyan"))
+    console.print("Las propuestas, si hay, aparecen con: sdnctl changes. "
+                  "Aplicar requiere: sdnctl approve <id>.")
 
 
 @app.command()
@@ -153,6 +210,7 @@ def show_change(pid: str):
 @app.command()
 def approve(pid: str, yes: bool = typer.Option(False, "--yes", "-y", help="No preguntar (solo pruebas)")):
     """Aprobación humana: respalda, aplica y verifica. Si la verificación falla, ofrece revertir."""
+    _require_login()
     try:
         p = changes.load_proposal(pid)
     except KNOWN_ERRORS as exc:
@@ -181,6 +239,7 @@ def approve(pid: str, yes: bool = typer.Option(False, "--yes", "-y", help="No pr
 @app.command()
 def reject(pid: str, note: str = typer.Option("", "--note", "-n")):
     """Rechaza una propuesta pendiente."""
+    _require_login()
     try:
         p = changes.reject(pid, note=note)
     except KNOWN_ERRORS as exc:
@@ -191,6 +250,7 @@ def reject(pid: str, note: str = typer.Option("", "--note", "-n")):
 @app.command()
 def rollback(pid: str):
     """Revierte el router al respaldo tomado antes de aplicar la propuesta."""
+    _require_login()
     try:
         with console.status("Ejecutando configure replace..."):
             p = changes.rollback(pid)
@@ -202,6 +262,7 @@ def rollback(pid: str):
 @app.command()
 def restore(router: str):
     """Devuelve un router a su estado bueno (configure replace unix:golden.cfg force)."""
+    _require_login()
     try:
         with console.status(f"Restaurando {router.upper()} a golden.cfg..."):
             changes.restore_golden(router)

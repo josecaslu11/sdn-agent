@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Bitácora</h2>
+<p class="muted" style="margin-top:0">Últimos 100 eventos, del más reciente al más antiguo.</p>
+<table>
+  <tr><th>Fecha (UTC)</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr>
+  {% for e in events %}
+  <tr>
+    <td style="white-space:nowrap"><code>{{ e.ts }}</code></td>
+    <td>{{ e.user }}</td>
+    <td><span class="badge b-mute">{{ e.action }}</span></td>
+    <td>
+      <details><summary>Ver</summary><pre>{{ e | tojson }}</pre></details>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

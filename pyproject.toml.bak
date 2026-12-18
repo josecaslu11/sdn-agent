@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sdnctl"
+version = "0.1.0"
+description = "Orquestador SDN con agente de IA (Claude Agent SDK) para un lab de EVE-NG"
+requires-python = ">=3.10"
+dependencies = [
+  "netmiko>=4.3",
+  "paramiko>=3.4,<4",   # IOL solo soporta KEX SHA-1, que Paramiko 4+ eliminó
+  "typer>=0.12",
+  "rich>=13",
+  "cryptography>=42",
+  "python-dotenv>=1.0",
+  "pyyaml>=6",
+  "bcrypt>=4",
+  "claude-agent-sdk",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sdnctl = "sdnctl.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

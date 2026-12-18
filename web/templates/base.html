@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sdnctl</title>
+<style>
+  :root {
+    --bg: #f5f7fa; --card: #ffffff; --ink: #1f2933; --muted: #6b7785; --line: #e4e8ee;
+    --brand: #2563eb; --ok: #15803d; --warn: #b45309; --err: #b91c1c; --mute: #64748b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); font-size: 15px; }
+  header { background: #0f172a; color: #fff; padding: 0 24px; }
+  header .bar { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; gap: 22px; height: 56px; }
+  .brand { font-weight: 700; letter-spacing: .3px; margin-right: 8px; }
+  header a { color: #cbd5e1; text-decoration: none; padding: 6px 2px; }
+  header a:hover, header a.active { color: #fff; border-bottom: 2px solid var(--brand); }
+  .who { margin-left: auto; display: flex; align-items: center; gap: 12px; color: #94a3b8; }
+  main { max-width: 1100px; margin: 24px auto; padding: 0 24px; }
+  h2 { margin: 0 0 16px; font-size: 22px; }
+  h3 { margin: 0 0 10px; font-size: 17px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 18px 20px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .muted { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto;
+        white-space: pre-wrap; font: 13px/1.45 ui-monospace, Consolas, monospace; margin: 6px 0 14px; }
+  .label { font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 10px;
+          overflow: hidden; border: 1px solid var(--line); }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-size: 14px; }
+  th { background: #f8fafc; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  tr:last-child td { border-bottom: none; }
+  td pre { margin: 0; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .b-warn { background: #fef3c7; color: var(--warn); }
+  .b-ok { background: #dcfce7; color: var(--ok); }
+  .b-err { background: #fee2e2; color: var(--err); }
+  .b-mute { background: #e2e8f0; color: var(--mute); }
+  .btn { border: 0; border-radius: 7px; padding: 8px 14px; font-size: 14px; font-weight: 600; cursor: pointer;
+         color: #fff; background: var(--brand); margin-right: 6px; }
+  .btn:hover { filter: brightness(.95); }
+  .btn.ok { background: var(--ok); }
+  .btn.danger { background: var(--err); }
+  .btn.ghost { background: #e2e8f0; color: var(--ink); }
+  .btn.dark { background: #334155; }
+  input, textarea { font: inherit; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; }
+  input:focus, textarea:focus { outline: 2px solid #bfdbfe; border-color: var(--brand); }
+  .field { display: block; margin-bottom: 14px; }
+  .field input { width: 100%; margin-top: 6px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row input { flex: 1; min-width: 280px; }
+  .msg { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; }
+  .err { background: #fef2f2; border: 1px solid #fecaca; color: var(--err); padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; }
+  .login-wrap { max-width: 380px; margin: 70px auto; }
+  .login-wrap .card { padding: 26px; }
+  .logo { font-size: 26px; font-weight: 800; color: var(--brand); margin-bottom: 4px; }
+  details summary { cursor: pointer; color: var(--brand); font-size: 13px; }
+  code { font: 13px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+{% if user %}
+<header>
+  <div class="bar">
+    <span class="brand">sdnctl</span>
+    <a href="/" class="{{ 'active' if active == 'estado' }}">Estado</a>
+    <a href="/diagnostico" class="{{ 'active' if active == 'diagnostico' }}">Diagnóstico</a>
+    <a href="/propuestas" class="{{ 'active' if active == 'propuestas' }}">Propuestas</a>
+    <a href="/bitacora" class="{{ 'active' if active == 'bitacora' }}">Bitácora</a>
+    <div class="who">
+      <span>{{ user }}</span>
+      <form method="post" action="/logout" style="margin:0">
+        <button class="btn ghost">Salir</button>
+      </form>
+    </div>
+  </div>
+</header>
+{% endif %}
+<main>
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

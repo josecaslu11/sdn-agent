@@ -1,0 +1,114 @@
+"""Pruebas de la interfaz web. Sin lab ni API: routers, agente y cambios están simulados."""
+import pytest
+from fastapi.testclient import TestClient
+
+from sdnctl import agent, audit, auth, changes, devices, web
+
+PASSWORD = "contraseña-de-prueba-larga"
+SECRET_CONFIG = "username admin secret 9 $9$HASHSECRETO\nhostname R1"
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth, "USERS_FILE", tmp_path / "users.json")
+    monkeypatch.setattr(auth, "SESSION_FILE", tmp_path / "session.json")
+    monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(changes, "PROPOSALS_DIR", tmp_path / "proposals")
+    monkeypatch.setattr(devices, "run_show", lambda router, command: SECRET_CONFIG)
+    auth.create_user("ana", PASSWORD)
+    return tmp_path
+
+
+@pytest.fixture
+def client(env):
+    return TestClient(web.app)
+
+
+def login(client):
+    return client.post("/login", data={"username": "ana", "password": PASSWORD}, follow_redirects=False)
+
+
+def test_sin_sesion_redirige_a_login(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/login"
+
+
+def test_login_incorrecto_muestra_error(client):
+    r = client.post("/login", data={"username": "ana", "password": "mal-password-largo"})
+    assert r.status_code == 200
+    assert "incorrectos" in r.text
+
+
+def test_login_correcto_redirige_y_queda_en_bitacora(client, env):
+    r = login(client)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/"
+    acciones = [line for line in audit.AUDIT_FILE.read_text().splitlines() if "web_login" in line]
+    assert acciones
+
+
+def test_estado_no_muestra_secretos(client):
+    login(client)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "HASHSECRETO" not in r.text
+    assert "REDACTED" in r.text
+
+
+def test_diagnostico_envia_solo_el_sintoma(client, monkeypatch):
+    recibido = {}
+
+    async def fake_diagnose(symptom, model=None):
+        recibido["symptom"] = symptom
+        return "Causa: interfaz con IP incorrecta.\nenable secret 9 $9$OTRO"
+
+    monkeypatch.setattr(agent, "diagnose", fake_diagnose)
+    login(client)
+    r = client.post("/diagnostico", data={"symptom": "VPC6 no puede salir de su red"})
+    assert r.status_code == 200
+    assert recibido["symptom"] == "VPC6 no puede salir de su red"
+    assert "Causa: interfaz con IP incorrecta" in r.text
+    assert "$9$OTRO" not in r.text
+
+
+def test_aprobar_usa_el_usuario_de_la_sesion(client, monkeypatch):
+    llamadas = []
+
+    def fake_approve(pid, user=None):
+        llamadas.append((pid, user))
+        return {"status": changes.VERIFIED}
+
+    monkeypatch.setattr(changes, "approve", fake_approve)
+    login(client)
+    r = client.post("/propuestas/20261218-000000-abcd/approve", follow_redirects=False)
+    assert r.status_code == 303
+    assert llamadas == [("20261218-000000-abcd", "ana")]
+
+
+def test_propuestas_lista_las_pendientes(client, env):
+    changes.PROPOSALS_DIR.mkdir(parents=True, exist_ok=True)
+    (changes.PROPOSALS_DIR / "p1.json").write_text(
+        '{"id":"p1","router":"R4","status":"pendiente","author":"agente","reason":"Causa",'
+        '"commands":["interface Ethernet0/2","ip address 172.16.4.1 255.255.255.0"],'
+        '"created_at":"2026-12-18T00:00:00+00:00"}'
+    )
+    login(client)
+    r = client.get("/propuestas")
+    assert r.status_code == 200
+    assert "p1" in r.text
+    assert "Aprobar" in r.text
+
+
+def test_bitacora_responde(client):
+    login(client)
+    r = client.get("/bitacora")
+    assert r.status_code == 200
+
+
+def test_logout_cierra_la_sesion(client):
+    login(client)
+    client.post("/logout", follow_redirects=False)
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/login"

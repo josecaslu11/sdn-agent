@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Propuestas de cambio</h2>
+{% if not items %}
+  <div class="card muted">No hay propuestas todavía.</div>
+{% endif %}
+{% if items %}
+<table>
+  <tr><th>ID</th><th>Router</th><th>Estado</th><th>Autor</th><th>Motivo</th><th>Comandos</th><th>Acciones</th></tr>
+  {% for p in items %}
+  {% set cls = {"pendiente": "b-warn", "verificado": "b-ok", "fallo_verificacion": "b-err",
+                "fallo_aplicacion": "b-err", "revertido": "b-mute", "rechazado": "b-mute"}.get(p.status, "b-mute") %}
+  <tr>
+    <td><code>{{ p.id }}</code></td>
+    <td><b>{{ p.router }}</b></td>
+    <td><span class="badge {{ cls }}">{{ p.status }}</span></td>
+    <td>{{ p.author }}</td>
+    <td style="max-width:280px">{{ p.reason }}</td>
+    <td><pre>{{ p.commands | join("\n") }}</pre></td>
+    <td style="white-space:nowrap">
+      {% if p.status == "pendiente" %}
+        <form method="post" action="/propuestas/{{ p.id }}/approve" style="display:inline">
+          <button class="btn ok">Aprobar</button>
+        </form>
+        <form method="post" action="/propuestas/{{ p.id }}/reject" style="display:inline">
+          <button class="btn danger">Rechazar</button>
+        </form>
+      {% elif p.status in revertible %}
+        <form method="post" action="/propuestas/{{ p.id }}/rollback" style="display:inline">
+          <button class="btn dark">Revertir</button>
+        </form>
+      {% else %}
+        <span class="muted">—</span>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}
