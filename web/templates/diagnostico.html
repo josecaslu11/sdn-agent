@@ -1,15 +1,31 @@
 {% extends "base.html" %}
 {% block content %}
+<style>
+  .chat { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
+  .bubble { max-width: 86%; padding: 14px 16px; border-radius: 14px; line-height: 1.5; }
+  .bubble .who { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; margin-bottom: 6px; }
+  .bubble.user .who { color: #4338ca; }
+  .bubble .txt { white-space: pre-wrap; word-wrap: break-word; }
+  .bubble.user { align-self: flex-end; background: var(--brand-soft); border: 1px solid var(--brand-line); color: #1e1b4b; }
+  .bubble.agent { align-self: flex-start; background: #fff; border: 1px solid #e5e7eb; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+  .bubble.agent.err { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
+  .agent-props { align-self: stretch; margin-left: 0; }
+  .composer textarea { width: 100%; min-height: 70px; resize: vertical; }
+  .recent a { display: block; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: inherit; }
+  .recent a:hover { background: var(--brand-soft); }
+</style>
+
 <div class="page-head">
   <h2>Diagnóstico con el agente</h2>
-  <p>Describe el síntoma y el agente revisa los routers por su cuenta. Después te propone un cambio, pero no aplica nada.</p>
+  <p>Describe el síntoma y conversa con el agente. Él revisa los routers por su cuenta y te propone cambios, pero no aplica nada.</p>
 </div>
 
+{% if not diag %}
 <div class="help info">
   <span class="ico">💡</span>
   <div>
     <b>Escribe solo el síntoma, no la causa.</b>
-    El agente consulta los routers y crea una propuesta en estado <b>pendiente</b>. La puedes aprobar o rechazar aquí mismo, debajo del resultado.
+    Después puedes seguir preguntándole en la misma conversación. Si el agente crea una propuesta en estado <b>pendiente</b>, la puedes aprobar o rechazar aquí mismo.
   </div>
 </div>
 
@@ -26,22 +42,66 @@
   <p class="muted" style="margin:6px 0 0;font-size:13px">Tarda cerca de un minuto. No vuelvas a presionar el botón mientras aparece el aviso de procesando.</p>
 </div>
 
-{% if error %}<div class="err">{{ error }}</div>{% endif %}
-{% if result %}
-<div class="card">
-  <div class="label">Resultado del agente{% if diag %} <span class="muted" style="font-weight:400">· {{ diag.created_at }} · {{ diag.user }}</span>{% endif %}</div>
-  <pre>{{ result }}</pre>
+{% if recent %}
+<div class="card recent">
+  <div class="label">Conversaciones recientes</div>
+  {% for r in recent %}
+    <a href="/diagnostico/{{ r.id }}"><b>{{ r.symptom }}</b><br>
+      <span class="muted" style="font-size:13px">{{ r.created_at }} · {{ r.turns }} mensaje{{ "s" if r.turns != 1 }}</span></a>
+  {% endfor %}
 </div>
 {% endif %}
 
-{% if diag %}
-  {% if proposals %}
-    {% for p in proposals %}
-      {% with next_url = "/diagnostico/" ~ diag.id %}{% include "_propuesta_card.html" %}{% endwith %}
-    {% endfor %}
-  {% else %}
-    <div class="card"><p class="muted" style="margin:0">El agente no registró ninguna propuesta en este diagnóstico.</p></div>
-  {% endif %}
-  <a class="link" href="/propuestas">Ver todas las propuestas →</a>
+{% else %}
+<div class="row" style="justify-content:space-between;margin-bottom:14px">
+  <span class="muted" style="font-size:13px">Conversación <code>{{ diag.id }}</code> · iniciada por {{ diag.user }}</span>
+  <a class="btn ghost" href="/diagnostico">+ Nueva conversación</a>
+</div>
+
+<div class="chat">
+  {% for m in messages %}
+    {% if m.role == "user" %}
+      <div class="bubble user">
+        <div class="who">{{ m.user or "Tú" }}{% if loop.first %} · síntoma{% endif %}</div>
+        <div class="txt">{{ m.text }}</div>
+      </div>
+    {% else %}
+      <div class="bubble agent{% if m.error %} err{% endif %}" {% if loop.last %}id="ultimo"{% endif %}>
+        <div class="who">Agente</div>
+        {% if m.error %}<div class="txt">No se pudo obtener respuesta: {{ m.error }}</div>
+        {% else %}<div class="txt">{{ m.text }}</div>{% endif %}
+      </div>
+      {% for pid in m.proposals or [] %}
+        {% if cards[pid] %}
+        <div class="agent-props">
+          {% with p = cards[pid], next_url = "/diagnostico/" ~ diag.id %}{% include "_propuesta_card.html" %}{% endwith %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+  {% endfor %}
+</div>
+
+<div class="card composer">
+  <form method="post" action="/diagnostico/{{ diag.id }}/mensaje"
+        data-busy="El agente está respondiendo... puede tardar hasta un minuto.">
+    <label class="field"><span class="label">Escribe al agente</span>
+      <textarea name="text" required placeholder="Ej.: ¿Por qué descartaste OSPF? · Revisa también R3 · Explícame la ACL"></textarea>
+    </label>
+    <div class="row" style="justify-content:space-between">
+      <span class="muted" style="font-size:13px">El agente recuerda esta conversación. Solo puede leer los routers y proponer cambios.</span>
+      <button class="btn big">Enviar</button>
+    </div>
+  </form>
+</div>
+<a class="link" href="/propuestas">Ver todas las propuestas →</a>
+<script>
+  // Ir al último mensaje y enviar con Ctrl+Enter
+  (document.getElementById('ultimo') || {}).scrollIntoView?.({block: 'start'});
+  const ta = document.querySelector('.composer textarea');
+  if (ta) ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.form.requestSubmit(); }
+  });
+</script>
 {% endif %}
 {% endblock %}

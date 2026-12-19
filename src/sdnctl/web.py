@@ -106,7 +106,7 @@ async def status(request: Request):
 async def diagnose_form(request: Request):
     if not _user(request):
         return _to("/login")
-    return _page(request, "diagnostico.html", symptom="", result=None, error=None)
+    return _page(request, "diagnostico.html", symptom="", diag=None, recent=_recent_diagnoses())
 
 
 DIAGNOSES_DIR = ROOT / "data" / "diagnoses"
@@ -127,6 +127,20 @@ def _load_diagnosis(did: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _recent_diagnoses(limit: int = 8) -> list[dict]:
+    if not DIAGNOSES_DIR.exists():
+        return []
+    items = []
+    for f in sorted(DIAGNOSES_DIR.glob("*.json"), reverse=True)[:limit]:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        items.append({"id": d["id"], "symptom": d.get("symptom", ""), "created_at": d.get("created_at", ""),
+                      "turns": len([m for m in _messages(d) if m["role"] == "user"])})
+    return items
+
+
 def _proposal_for_view(pid: str) -> dict | None:
     try:
         p = changes.load_proposal(pid)
@@ -139,28 +153,93 @@ def _proposal_for_view(pid: str) -> dict | None:
     return p
 
 
+HISTORY_FOR_FALLBACK = 8  # mensajes recientes que se reenvían si la sesión no se puede retomar
+
+
+def _messages(d: dict) -> list[dict]:
+    """Conversación del diagnóstico. Convierte el formato anterior (solo síntoma y resultado)."""
+    if "messages" not in d:
+        d["messages"] = [{"role": "user", "text": d.get("symptom", ""), "ts": d.get("created_at", ""),
+                          "user": d.get("user", "")}]
+        if d.get("result") or d.get("error"):
+            d["messages"].append({"role": "agent", "text": d.get("result") or "", "error": d.get("error"),
+                                  "ts": d.get("created_at", ""), "proposals": d.get("proposals", [])})
+    return d["messages"]
+
+
+def _fallback_prompt(d: dict, text: str) -> str:
+    lines = ["Continuamos una conversación anterior sobre el lab. Resumen de los últimos mensajes:"]
+    for m in _messages(d)[-HISTORY_FOR_FALLBACK:]:
+        who = "Persona" if m["role"] == "user" else "Agente"
+        lines.append(f"{who}: {m.get('text') or m.get('error') or ''}")
+    lines += ["", f"Mensaje nuevo de la persona: {text}"]
+    return "\n".join(lines)
+
+
+async def _agent_turn(d: dict, text: str, user: str) -> None:
+    """Agrega el mensaje de la persona y la respuesta del agente (con sus propuestas) a la conversación."""
+    msgs = _messages(d)
+    msgs.append({"role": "user", "text": text, "ts": changes._now(), "user": user})
+    started = changes._now()
+    reply = {"role": "agent", "ts": None, "text": "", "error": None, "proposals": []}
+    try:
+        try:
+            out = await agent.ask(text, session_id=d.get("session_id"))
+        except Exception:
+            if not d.get("session_id"):
+                raise
+            # La sesión anterior no se pudo retomar: se continúa en una nueva con el historial reciente
+            out = await agent.ask(_fallback_prompt(d, text))
+        d["session_id"] = out.get("session_id") or d.get("session_id")
+        reply["text"] = redact(out.get("text", ""))
+    except Exception as exc:
+        reply["error"] = f"{type(exc).__name__}: {exc}"
+    reply["ts"] = changes._now()
+    already = set(d.get("proposals", []))  # cada propuesta se muestra solo bajo la respuesta que la creó
+    reply["proposals"] = sorted(
+        p["id"] for p in await run_in_threadpool(changes.list_proposals)
+        if p.get("author") == "agente" and p.get("created_at", "") >= started and p["id"] not in already)
+    msgs.append(reply)
+    d["proposals"] = sorted(set(d.get("proposals", [])) | set(reply["proposals"]))
+    audit.log_event("chat_turno", diagnosis=d["id"], user=user, proposals=reply["proposals"],
+                    ok=reply["error"] is None)
+
+
 @app.post("/diagnostico")
 async def diagnose(request: Request, symptom: str = Form(...)):
+    """Nueva conversación: el primer mensaje es el síntoma."""
     user = _user(request)
     if not user:
         return _to("/login")
-    started = changes._now()
-    try:
-        result = redact(await agent.diagnose(symptom))
-        error = None
-    except Exception as exc:
-        result, error = None, f"{type(exc).__name__}: {exc}"
-    # Propuestas que el agente registró durante este diagnóstico
-    pids = [p["id"] for p in await run_in_threadpool(changes.list_proposals)
-            if p.get("author") == "agente" and p.get("created_at", "") >= started]
+    symptom = symptom.strip()
+    if not symptom:
+        return _to("/diagnostico", "Escribe un síntoma")
     d = {
         "id": datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2),
-        "symptom": symptom, "result": result, "error": error, "user": user,
-        "created_at": started, "proposals": sorted(pids),
+        "symptom": symptom, "user": user, "created_at": changes._now(),
+        "session_id": None, "messages": [], "proposals": [],
     }
+    await _agent_turn(d, symptom, user)
     await run_in_threadpool(_save_diagnosis, d)
     # Redirigir (POST -> GET): recargar la página no vuelve a ejecutar el agente
     return _to(f"/diagnostico/{d['id']}")
+
+
+@app.post("/diagnostico/{did}/mensaje")
+async def diagnosis_message(request: Request, did: str, text: str = Form(...)):
+    """Mensaje de seguimiento en la misma conversación."""
+    user = _user(request)
+    if not user:
+        return _to("/login")
+    d = await run_in_threadpool(_load_diagnosis, did)
+    if not d:
+        return _to("/diagnostico", f"No existe el diagnóstico {did}")
+    text = text.strip()
+    if not text:
+        return _to(f"/diagnostico/{did}")
+    await _agent_turn(d, text, user)
+    await run_in_threadpool(_save_diagnosis, d)
+    return _to(f"/diagnostico/{did}")
 
 
 @app.get("/diagnostico/{did}")
@@ -170,10 +249,14 @@ async def diagnosis_view(request: Request, did: str):
     d = await run_in_threadpool(_load_diagnosis, did)
     if not d:
         return _to("/diagnostico", f"No existe el diagnóstico {did}")
-    props = [p for p in [await run_in_threadpool(_proposal_for_view, pid) for pid in d["proposals"]] if p]
-    return _page(request, "diagnostico.html", symptom=d["symptom"], result=d["result"],
-                 error=d["error"], diag=d, proposals=props, revertible=changes.REVERTIBLE,
-                 active="diagnostico")
+    msgs = _messages(d)
+    cards = {}
+    for pid in d.get("proposals", []):
+        p = await run_in_threadpool(_proposal_for_view, pid)
+        if p:
+            cards[pid] = p
+    return _page(request, "diagnostico.html", symptom="", diag=d, messages=msgs, cards=cards,
+                 revertible=changes.REVERTIBLE, active="diagnostico")
 
 
 # ---------------------------------------------------------------- fallas

@@ -40,8 +40,10 @@ async def log_tool_use(input_data, tool_use_id, context) -> dict:
     return {}
 
 
-def build_options(model: str | None = None) -> ClaudeAgentOptions:
+def build_options(model: str | None = None, resume: str | None = None) -> ClaudeAgentOptions:
+    """Opciones del agente. Con `resume` continúa una conversación anterior (misma sesión)."""
     return ClaudeAgentOptions(
+        resume=resume,
         tools=[],
         disallowed_tools=DISALLOWED,
         allowed_tools=ALLOWED_TOOL_NAMES,  # solo aprueba; la restricción real es tools=[] + disallowed
@@ -53,21 +55,37 @@ def build_options(model: str | None = None) -> ClaudeAgentOptions:
     )
 
 
+async def ask(message: str, session_id: str | None = None, model: str | None = None) -> dict:
+    """Envía un mensaje al agente. Con session_id continúa esa conversación.
+
+    Devuelve {"text": respuesta, "session_id": id para el siguiente mensaje}.
+    El agente tiene las mismas herramientas en cada mensaje: solo lectura + propose_change.
+    """
+    message = message.strip()
+    if not message:
+        raise ValueError("El mensaje no puede estar vacío")
+    audit.log_event("agente_mensaje", message=message, resumed=bool(session_id), author="agente")
+    final_text, sid = "", session_id
+    async for msg in query(prompt=message, options=build_options(model, resume=session_id)):
+        if isinstance(msg, ResultMessage):
+            if msg.is_error:
+                audit.log_event("agente_error", detalle=msg.result, author="agente")
+                raise RuntimeError(msg.result or "El agente terminó con error")
+            final_text = msg.result or ""
+            sid = msg.session_id or sid
+    audit.log_event("agente_respuesta", resumed=bool(session_id), author="agente")
+    return {"text": final_text, "session_id": sid}
+
+
 async def diagnose(symptom: str, model: str | None = None) -> str:
     """Recibe SOLO el síntoma (sin pistas de la causa) y devuelve el diagnóstico del agente."""
     symptom = symptom.strip()
     if not symptom:
         raise ValueError("El síntoma no puede estar vacío")
     audit.log_event("diagnostico_inicio", symptom=symptom, author="agente")
-    final_text = ""
-    async for message in query(prompt=symptom, options=build_options(model)):
-        if isinstance(message, ResultMessage):
-            if message.is_error:
-                audit.log_event("diagnostico_error", detalle=message.result, author="agente")
-                raise RuntimeError(message.result or "El agente terminó con error")
-            final_text = message.result or ""
+    reply = await ask(symptom, model=model)
     audit.log_event("diagnostico_fin", author="agente")
-    return final_text
+    return reply["text"]
 
 
 def run_diagnosis(symptom: str, model: str | None = None) -> str:

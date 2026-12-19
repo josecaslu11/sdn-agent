@@ -1,4 +1,6 @@
 """Pruebas de la interfaz web. Sin lab ni API: routers, agente y cambios están simulados."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -60,15 +62,15 @@ def test_estado_no_muestra_secretos(client):
 def test_diagnostico_envia_solo_el_sintoma(client, monkeypatch):
     recibido = {}
 
-    async def fake_diagnose(symptom, model=None):
-        recibido["symptom"] = symptom
-        return "Causa: interfaz con IP incorrecta.\nenable secret 9 $9$OTRO"
+    async def fake_ask(message, session_id=None, model=None):
+        recibido["message"], recibido["session_id"] = message, session_id
+        return {"text": "Causa: interfaz con IP incorrecta.\nenable secret 9 $9$OTRO", "session_id": "s1"}
 
-    monkeypatch.setattr(agent, "diagnose", fake_diagnose)
+    monkeypatch.setattr(agent, "ask", fake_ask)
     login(client)
     r = client.post("/diagnostico", data={"symptom": "VPC6 no puede salir de su red"})
     assert r.status_code == 200
-    assert recibido["symptom"] == "VPC6 no puede salir de su red"
+    assert recibido == {"message": "VPC6 no puede salir de su red", "session_id": None}
     assert "Causa: interfaz con IP incorrecta" in r.text
     assert "$9$OTRO" not in r.text
 
@@ -176,13 +178,13 @@ def test_aprobar_pide_confirmacion_y_muestra_indicador(client):
 # ---------------------------------------------------------------- diagnóstico con propuesta en la misma página
 
 def _diagnose_creating_proposal(monkeypatch, calls):
-    async def fake_diagnose(symptom, model=None):
-        calls.append(symptom)
+    async def fake_ask(message, session_id=None, model=None):
+        calls.append(message)
         changes.save_proposal("R1", ["interface Ethernet0/2", "no shutdown"], "e0/2 apagada",
                               [{"router": "R1", "command": "show ip interface brief", "expect": "up"}],
                               author="agente")
-        return "Causa: R1 e0/2 está apagada."
-    monkeypatch.setattr(agent, "diagnose", fake_diagnose)
+        return {"text": "Causa: R1 e0/2 está apagada.", "session_id": "sess-1"}
+    monkeypatch.setattr(agent, "ask", fake_ask)
 
 
 def test_diagnostico_muestra_la_propuesta_con_botones(client, monkeypatch):
@@ -241,3 +243,100 @@ def test_diagnostico_inexistente(client):
     login(client)
     r = client.get("/diagnostico/20990101-000000-ffff", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/diagnostico?msg=")
+
+
+# ---------------------------------------------------------------- chat con el agente
+
+def _start(client, monkeypatch, replies):
+    """Inicia una conversación; `replies` es una lista de funciones (message, session_id) -> dict."""
+    seen = []
+
+    async def fake_ask(message, session_id=None, model=None):
+        seen.append((message, session_id))
+        return replies.pop(0)(message, session_id)
+
+    monkeypatch.setattr(agent, "ask", fake_ask)
+    login(client)
+    url = client.post("/diagnostico", data={"symptom": "VPC5 no se comunica"}, follow_redirects=False).headers["location"]
+    return url, seen
+
+
+def test_chat_continua_la_misma_sesion(client, monkeypatch):
+    url, seen = _start(client, monkeypatch, [
+        lambda m, s: {"text": "Primera respuesta", "session_id": "sess-A"},
+        lambda m, s: {"text": "Descarté OSPF porque R1 tiene 2 vecinos FULL.", "session_id": "sess-A"},
+    ])
+    r = client.post(url + "/mensaje", data={"text": "¿Por qué descartaste OSPF?"}, follow_redirects=False)
+    assert r.headers["location"] == url
+    page = client.get(url).text
+    assert seen[1] == ("¿Por qué descartaste OSPF?", "sess-A")
+    assert "Primera respuesta" in page and "¿Por qué descartaste OSPF?" in page
+    assert "2 vecinos FULL" in page
+
+
+def test_chat_propuesta_en_un_mensaje_de_seguimiento(client, monkeypatch):
+    def second(m, s):
+        changes.save_proposal("R3", ["interface Ethernet0/0", "no shutdown"], "R3 e0/0 apagada", [], author="agente")
+        return {"text": "Encontré R3 e0/0 apagada.", "session_id": "sess-A"}
+
+    url, _ = _start(client, monkeypatch, [
+        lambda m, s: {"text": "No veo nada en R1.", "session_id": "sess-A"},
+        second,
+    ])
+    client.post(url + "/mensaje", data={"text": "Revisa R3"})
+    page = client.get(url).text
+    assert "R3 e0/0 apagada" in page and "Aprobar y aplicar" in page
+    assert f'name="next" value="{url}"' in page
+
+
+def test_chat_si_no_se_puede_retomar_reenvia_el_historial(client, monkeypatch):
+    def fails(m, s):
+        raise RuntimeError("No conversation found")
+
+    def fresh(m, s):
+        assert s is None and "Resumen de los últimos mensajes" in m and "Revisa R3" in m
+        return {"text": "Sigo con el contexto.", "session_id": "sess-B"}
+
+    url, seen = _start(client, monkeypatch, [
+        lambda m, s: {"text": "Primera", "session_id": "sess-A"}, fails, fresh,
+    ])
+    client.post(url + "/mensaje", data={"text": "Revisa R3"})
+    assert "Sigo con el contexto." in client.get(url).text
+    assert json.loads((web.DIAGNOSES_DIR / (url.rsplit("/", 1)[1] + ".json")).read_text())["session_id"] == "sess-B"
+
+
+def test_chat_error_del_agente_se_muestra(client, monkeypatch):
+    def boom(m, s):
+        raise RuntimeError("se acabó el límite")
+    url, _ = _start(client, monkeypatch, [lambda m, s: {"text": "ok", "session_id": None}, boom])
+    client.post(url + "/mensaje", data={"text": "hola"})
+    assert "se acabó el límite" in client.get(url).text
+
+
+def test_chat_requiere_sesion(client):
+    r = client.post("/diagnostico/20261219-000000-abcd/mensaje", data={"text": "hola"}, follow_redirects=False)
+    assert r.headers["location"] == "/login"
+
+
+def test_diagnostico_formato_anterior_se_muestra(client, env):
+    web.DIAGNOSES_DIR.mkdir(parents=True, exist_ok=True)
+    (web.DIAGNOSES_DIR / "20261219-100000-abcd.json").write_text(json.dumps({
+        "id": "20261219-100000-abcd", "symptom": "Síntoma viejo", "result": "Resultado viejo",
+        "error": None, "user": "ana", "created_at": "2026-12-19T16:00:00+00:00", "proposals": []}))
+    login(client)
+    page = client.get("/diagnostico/20261219-100000-abcd").text
+    assert "Síntoma viejo" in page and "Resultado viejo" in page
+    assert "20261219-100000-abcd" in client.get("/diagnostico").text
+
+
+def test_chat_no_repite_propuestas_del_mismo_segundo(client, monkeypatch):
+    def first(m, s):
+        changes.save_proposal("R1", ["interface Ethernet0/2", "no shutdown"], "R1 e0/2 apagada", [], author="agente")
+        return {"text": "Primera", "session_id": "sess-A"}
+
+    url, _ = _start(client, monkeypatch, [first, lambda m, s: {"text": "Segunda", "session_id": "sess-A"}])
+    client.post(url + "/mensaje", data={"text": "¿Y OSPF?"})
+    d = json.loads((web.DIAGNOSES_DIR / (url.rsplit("/", 1)[1] + ".json")).read_text())
+    agent_turns = [m for m in d["messages"] if m["role"] == "agent"]
+    assert len(agent_turns[0]["proposals"]) == 1
+    assert agent_turns[1]["proposals"] == []
