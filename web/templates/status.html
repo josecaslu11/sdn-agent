@@ -1,18 +1,67 @@
 {% extends "base.html" %}
 {% block content %}
+<style>
+  .routers { display: flex; flex-direction: column; gap: 18px; }
+  .rt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .rt-grid table { font-size: 14px; }
+  .rt-grid td, .rt-grid th { padding: 8px 12px; white-space: nowrap; }
+  .rt-grid td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .st { display: inline-block; min-width: 52px; text-align: center; font-weight: 700; font-size: 12px;
+        padding: 3px 10px; border-radius: 999px; }
+  .st.up { background: #dcfce7; color: #166534; }
+  .st.down { background: #fee2e2; color: #991b1b; }
+  .rt-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+  .rt-head h3 { margin: 0; }
+  @media (max-width: 1000px) { .rt-grid { grid-template-columns: 1fr; } }
+</style>
+
 <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
   <h2>Estado actual de los routers</h2>
   <a class="btn ghost" href="/" data-busy="Consultando los routers por SSH">Actualizar</a>
 </div>
 
-<div class="grid">
-{% for row in rows %}
+<div class="routers">
+{% for r in rows %}
   <div class="card">
-    <h3>{{ row.router }}</h3>
-    {% for command, output in row.outputs %}
-      <div class="label">{{ command }}</div>
-      <pre style="white-space:pre;overflow-x:auto;font-size:12.5px">{{ output }}</pre>
-    {% endfor %}
+    <div class="rt-head">
+      <h3>{{ r.router }}</h3>
+      {% if r.interfaces is not none %}
+        {% set down = r.interfaces | selectattr("status", "equalto", "down") | list | length %}
+        <span class="muted" style="font-size:13px">{{ r.interfaces | length }} interfaces · {{ down }} down · {{ r.neighbors | length if r.neighbors is not none else "?" }} vecinos OSPF</span>
+      {% endif %}
+    </div>
+    <div class="rt-grid">
+      <div>
+        <div class="label">Interfaces</div>
+        {% if r.interfaces is none %}
+          <pre>{{ r.interfaces_raw }}</pre>
+        {% else %}
+        <table>
+          <tr><th>Interfaz</th><th>IP</th><th>Estado</th></tr>
+          {% for i in r.interfaces %}
+          <tr><td class="mono">{{ i.iface }}</td><td class="mono">{{ i.ip }}</td>
+              <td><span class="st {{ i.status }}">{{ i.status }}</span></td></tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+      </div>
+      <div>
+        <div class="label">Vecinos OSPF</div>
+        {% if r.neighbors is none %}
+          <pre>{{ r.neighbors_raw }}</pre>
+        {% elif not r.neighbors %}
+          <p class="muted" style="margin:0">Sin vecinos OSPF.</p>
+        {% else %}
+        <table>
+          <tr><th>Vecino</th><th>Pri</th><th>Estado</th><th>Dirección</th><th>Interfaz</th></tr>
+          {% for n in r.neighbors %}
+          <tr><td class="mono">{{ n.neighbor }}</td><td>{{ n.pri }}</td><td class="mono">{{ n.state }}</td>
+              <td class="mono">{{ n.address }}</td><td class="mono">{{ n.iface }}</td></tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+      </div>
+    </div>
   </div>
 {% endfor %}
 </div>

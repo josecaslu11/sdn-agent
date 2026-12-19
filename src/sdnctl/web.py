@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import ROOT, agent, audit, auth, changes, costs, devices, faults
+from . import ROOT, agent, audit, auth, changes, costs, devices, faults, parsers
 from .redact import redact
 
 ROUTERS = ["R1", "R2", "R3", "R4"]
@@ -94,10 +94,15 @@ async def status(request: Request):
         except Exception as exc:
             return f"Error: {type(exc).__name__}: {exc}"
 
-    rows = []
-    for router in ROUTERS:
-        results = await asyncio.gather(*(one(router, c) for c in STATUS_COMMANDS))
-        rows.append({"router": router, "outputs": list(zip(STATUS_COMMANDS, results))})
+    async def router_status(router: str) -> dict:
+        brief, nbrs = await asyncio.gather(*(one(router, c) for c in STATUS_COMMANDS))
+        return {
+            "router": router,
+            "interfaces": parsers.interfaces(brief), "interfaces_raw": brief,
+            "neighbors": parsers.ospf_neighbors(nbrs), "neighbors_raw": nbrs,
+        }
+
+    rows = await asyncio.gather(*(router_status(r) for r in ROUTERS))
     return _page(request, "status.html", rows=rows)
 
 
