@@ -71,7 +71,8 @@ def _print_proposal(p: dict) -> None:
     body += [f"  [green]+ {escape(c)}[/green]" for c in p["commands"]]
     if p["checks"]:
         body += ["", "[bold]Verificación posterior:[/bold]"]
-        body += [f"  {c['router']}: {escape(c['command'])}  (espera /{escape(c['expect'])}/)" for c in p["checks"]]
+        body += [f"  {c['router']}: {escape(c['command'])}  (espera /{escape(c['expect'])}/"
+                 + (f", sin /{escape(c['absent'])}/" if c.get("absent") else "") + ")" for c in p["checks"]]
     if p.get("backup"):
         body += ["", f"Respaldo: {p['backup']}"]
     for r in p.get("check_results", []):
@@ -174,15 +175,19 @@ def propose(
     command: list[str] = typer.Option(..., "--cmd", "-c", help="Comando de configuración (repetible)"),
     reason: str = typer.Option(..., "--reason", "-r", help="Motivo del cambio"),
     verify: list[str] = typer.Option(None, "--verify", "-v",
-                                     help='Verificación "ROUTER|comando|regex esperada" (repetible)'),
+                                     help='Verificación "ROUTER|comando|regex esperada[|regex que NO debe aparecer]" (repetible)'),
 ):
     """Registra una propuesta manual (pendiente). Útil para probar y para el 'cambio dañino' de la demo."""
     checks = []
     for item in verify or []:
-        parts = item.split("|", 2)
-        if len(parts) != 3:
-            _fail(changes.ChangeError(f'Formato de --verify inválido: "{item}" (usa ROUTER|comando|regex)'))
-        checks.append({"router": parts[0], "command": parts[1], "expect": parts[2]})
+        parts = item.split("|", 3)
+        if len(parts) not in (3, 4):
+            _fail(changes.ChangeError(
+                f'Formato de --verify inválido: "{item}" (usa ROUTER|comando|regex[|regex ausente])'))
+        chk = {"router": parts[0], "command": parts[1], "expect": parts[2]}
+        if len(parts) == 4 and parts[3]:
+            chk["absent"] = parts[3]
+        checks.append(chk)
     try:
         p = changes.save_proposal(router, command, reason, checks, author=audit.current_user())
     except KNOWN_ERRORS as exc:

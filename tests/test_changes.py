@@ -202,3 +202,37 @@ def test_passed_checks_are_not_repeated(monkeypatch, no_wait):
     results = changes.run_checks(checks, timeout=60)
     assert all(r["passed"] for r in results)
     assert calls.count("ping 172.16.4.10") == 1
+
+
+# ---------------------------------------------------------------- verificación con "absent"
+
+ACL_AFTER = "Extended IP access list FILTRO-LAN\n    20 permit ip any any (12 matches)"
+ACL_BEFORE = ("Extended IP access list FILTRO-LAN\n    10 deny icmp 172.16.1.0 0.0.0.255 172.16.4.0 0.0.0.255"
+              "\n    20 permit ip any any")
+ACL_CHECK = {"router": "R1", "command": "show access-lists FILTRO-LAN",
+             "expect": "permit ip any any", "absent": "deny icmp"}
+
+
+@pytest.mark.parametrize("output, ok", [(ACL_AFTER, True), (ACL_BEFORE, False)])
+def test_absent_field(monkeypatch, output, ok):
+    monkeypatch.setattr(changes, "run_show", lambda r, c: output)
+    [result] = changes.run_checks(changes.validate_checks([ACL_CHECK]), timeout=0)
+    assert result["passed"] is ok
+
+
+def test_multiline_anchor(monkeypatch):
+    monkeypatch.setattr(changes, "run_show", lambda r, c: ACL_AFTER)
+    chk = {"router": "R1", "command": "show access-lists", "expect": r"^\s+20 permit ip any any"}
+    [result] = changes.run_checks(changes.validate_checks([chk]), timeout=0)
+    assert result["passed"]
+
+
+@pytest.mark.parametrize("pattern", [r"^(?!.*deny icmp).*permit ip any any", r"(?=permit)", r"(?<!no )shutdown"])
+def test_lookarounds_are_rejected(env, pattern):
+    with pytest.raises(changes.ChangeError, match="absent"):
+        changes.save_proposal("R1", ACL_FIX, "x", [{"router": "R1", "command": "show access-lists", "expect": pattern}])
+
+
+def test_absent_is_saved_with_proposal(env):
+    p = changes.save_proposal("R1", ["ip access-list extended FILTRO-LAN", "no 10"], "acl", [ACL_CHECK])
+    assert changes.load_proposal(p["id"])["checks"][0]["absent"] == "deny icmp"

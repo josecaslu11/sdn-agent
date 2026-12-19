@@ -107,14 +107,45 @@ def validate_commands(commands: list[str]) -> list[str]:
     return clean
 
 
+_LOOKAROUND = re.compile(r"\(\?<?[!=]")
+
+
+def _compile_check_regex(pattern: str, field: str) -> None:
+    """Valida una regex de verificación.
+
+    Se evalúa con re.search en modo MULTILINE sobre toda la salida (^ y $ marcan inicio y fin de línea).
+    No se aceptan lookarounds: para exigir que un texto NO aparezca está el campo 'absent'.
+    """
+    if not isinstance(pattern, str) or not pattern.strip():
+        raise ChangeError(f"La verificación necesita '{field}' con una expresión no vacía")
+    if _LOOKAROUND.search(pattern):
+        raise ChangeError(
+            f"'{field}' no puede usar lookarounds como (?!...) o (?=...). "
+            "Para comprobar que un texto ya NO aparece, ponlo en el campo 'absent'."
+        )
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ChangeError(f"Expresión inválida en '{field}': {exc}") from exc
+
+
 def validate_checks(checks: list[dict]) -> list[dict]:
-    """Cada verificación: {"router": "R1", "command": "ping 172.16.4.10", "expect": "Success rate is [1-9]"}"""
+    """Cada verificación:
+        {"router": "R1", "command": "ping 172.16.4.10", "expect": "Success rate is [1-9]"}
+    y opcionalmente "absent": una regex que NO debe aparecer en la salida
+        {"router": "R1", "command": "show access-lists FILTRO-LAN",
+         "expect": "permit ip any any", "absent": "deny icmp"}
+    """
     clean = []
     for chk in checks or []:
         _router(chk["router"])           # valida que exista
         check_command(chk["command"])    # solo comandos de lectura (show/ping/traceroute)
-        re.compile(chk["expect"])        # valida la expresión regular
-        clean.append({"router": chk["router"].upper(), "command": chk["command"], "expect": chk["expect"]})
+        _compile_check_regex(chk.get("expect", ""), "expect")
+        item = {"router": chk["router"].upper(), "command": chk["command"], "expect": chk["expect"]}
+        if chk.get("absent"):
+            _compile_check_regex(chk["absent"], "absent")
+            item["absent"] = chk["absent"]
+        clean.append(item)
     return clean
 
 
@@ -184,7 +215,9 @@ def _apply(conn, p: dict) -> tuple[bool, str]:
 def _run_check(chk: dict) -> dict:
     try:
         out = run_show(chk["router"], chk["command"])
-        passed = re.search(chk["expect"], out) is not None
+        passed = re.search(chk["expect"], out, re.MULTILINE) is not None
+        if passed and chk.get("absent"):
+            passed = re.search(chk["absent"], out, re.MULTILINE) is None
     except Exception as exc:  # una verificación que falla no debe tumbar el flujo
         out, passed = f"ERROR: {exc}", False
     return {**chk, "passed": passed, "output": out[-1500:]}

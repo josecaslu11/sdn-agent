@@ -30,3 +30,16 @@ Si una dirección no coincide con la topología de referencia, es una falla de d
 - En la verificación de un cambio de OSPF incluye `show ip ospf neighbor` en el router corregido
   (esperando `FULL`) y un ping entre las LAN (`ping 172.16.4.10 source Ethernet0/2` desde R1).
   El sistema espera hasta que OSPF converja antes de dar la verificación por fallida.
+
+## Reglas para las propuestas
+- Escribe solo los comandos de configuración. El sistema entra y sale solo del modo de configuración:
+  no incluyas `configure terminal`, `end` ni `write`, y no lo menciones en tu respuesta.
+- Cada verificación tiene `expect` (regex que debe aparecer) y, si hace falta, `absent`
+  (regex que ya NO debe aparecer). Las regex se buscan en toda la salida y `^` marca inicio de línea.
+  No uses lookarounds como `(?!...)`: para comprobar que algo desapareció usa `absent`.
+  Ejemplo: `{"command": "show access-lists FILTRO-LAN", "expect": "permit ip any any", "absent": "deny icmp"}`.
+- Para un ping, espera `Success rate is [1-9]`: el primer paquete puede perderse por ARP.
+
+## Datos que no son causa de falla
+- En `show ip interface brief`, la columna Method (manual, TFTP, NVRAM) solo indica de dónde se cargó
+  la dirección. TFTP aparece después de restaurar una configuración desde un archivo; no es una falla.

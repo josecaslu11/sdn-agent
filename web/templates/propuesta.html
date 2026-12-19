@@ -40,7 +40,7 @@
       <tr>
         <td>{{ c.router }}</td>
         <td><code>{{ c.command }}</code></td>
-        <td><code>{{ c.expect }}</code></td>
+        <td><code>{{ c.expect }}</code>{% if c.absent %}<br><span class="muted">sin</span> <code>{{ c.absent }}</code>{% endif %}</td>
         <td>{% if c.passed %}<span class="pass">PASÓ</span>{% else %}<span class="fail">FALLÓ</span>{% endif %}{% if c.attempts and c.attempts > 1 %}<br><span class="muted">intento {{ c.attempts }}</span>{% endif %}</td>
         <td><pre>{{ c.output }}</pre></td>
       </tr>
