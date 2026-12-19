@@ -236,3 +236,9 @@ def test_lookarounds_are_rejected(env, pattern):
 def test_absent_is_saved_with_proposal(env):
     p = changes.save_proposal("R1", ["ip access-list extended FILTRO-LAN", "no 10"], "acl", [ACL_CHECK])
     assert changes.load_proposal(p["id"])["checks"][0]["absent"] == "deny icmp"
+
+
+def test_every_fault_describes_what_and_where():
+    for f in faults.FAULTS.values():
+        assert f["description"]
+        assert any(r in f["description"] for r in f["routers"])

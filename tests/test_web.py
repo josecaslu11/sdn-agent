@@ -123,6 +123,9 @@ def test_fallas_lista_las_tres(client):
     assert r.status_code == 200
     assert "VPC6 no puede salir de su red" in r.text
     assert "Romper" in r.text
+    assert "Descripción" in r.text and "Síntomas" in r.text
+    assert "Orden de la prueba" not in r.text
+    assert "172.16.40.1/24" in r.text and "hello-interval" in r.text and "FILTRO-LAN" in r.text
 
 
 def test_romper_falla_llama_a_faults(client, monkeypatch):

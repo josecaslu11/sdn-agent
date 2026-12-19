@@ -5,25 +5,19 @@
   <p>Crea una falla a propósito para probar al agente. <b>Romper</b> daña la configuración de un router. <b>Reparar</b> la restaura.</p>
 </div>
 
-<div class="help">
-  <span class="ico">🧪</span>
-  <div>
-    <b>Orden de la prueba</b>
-    <ol>
-      <li>Presiona <b>Romper</b> en una falla.</li>
-      <li>Ve a <b>Diagnóstico</b> y escribe el síntoma de esa falla (columna <i>Síntoma</i>).</li>
-      <li>Aprueba la propuesta en <b>Propuestas</b>.</li>
-      <li>Vuelve aquí y presiona <b>Reparar</b> para dejar el lab limpio.</li>
-    </ol>
-  </div>
-</div>
-
 <table>
-  <tr><th>#</th><th>Categoría</th><th>Routers</th><th>Síntoma para el agente</th><th>Acciones</th></tr>
+  <tr><th>#</th><th>Descripción</th><th>Router</th><th>Síntomas</th><th>Acciones</th></tr>
   {% for f in items %}
   <tr>
     <td><b>{{ f.n }}</b></td>
-    <td>{{ f.category }}</td>
+    <td>
+      <div style="font-weight:600;margin-bottom:4px">{{ f.category }}</div>
+      <div>{{ f.description }}</div>
+      <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:13px">Ver comandos</summary>
+        {% for router, cmds in f.routers.items() %}<pre style="margin-top:6px">{{ router }}
+{{ cmds | join("\n") }}</pre>{% endfor %}
+      </details>
+    </td>
     <td>{{ f.routers | join(", ") }}</td>
     <td>{{ f.symptom }}</td>
     <td style="white-space:nowrap">

@@ -293,9 +293,10 @@ def log(limit: int = typer.Option(20, "--limit", "-n")):
 @fault_app.command("list")
 def fault_list():
     """Lista las fallas disponibles y el síntoma que se le da al agente."""
-    table = Table("#", "Categoría", "Routers", "Síntoma para el agente")
+    table = Table("#", "Descripción", "Router", "Síntomas")
     for n, f in faults.FAULTS.items():
-        table.add_row(str(n), f["category"], ", ".join(f["routers"]), f["symptom"])
+        table.add_row(str(n), f"[bold]{escape(f['category'])}[/bold]\n{escape(f['description'])}",
+                      ", ".join(f["routers"]), escape(f["symptom"]))
     console.print(table)
 
 
