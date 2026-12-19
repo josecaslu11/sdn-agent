@@ -189,8 +189,8 @@ memoria al conectarse.
 ### 3. Usuario de la CLI y de la web
 
 ```bash
-sdnctl user-add -u jose     # contraseña de al menos 12 caracteres (hash bcrypt)
-sdnctl login -u jose        # la sesión de la CLI dura 8 horas
+sdnctl user-add -u operador # contraseña de al menos 12 caracteres (hash bcrypt)
+sdnctl login -u operador    # la sesión de la CLI dura 8 horas
 ```
 
 El mismo usuario sirve para entrar a la web.

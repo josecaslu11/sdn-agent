@@ -1,10 +1,10 @@
 """Northbound: CLI sdnctl.
 
-Red y southbound (Jose):
+Red y southbound:
   sdnctl vault-genkey | vault-init | routers
   sdnctl show R1 "show ip ospf neighbor"
 
-Flujo de cambios (Jose):
+Flujo de cambios:
   sdnctl propose R1 -c "interface Ethernet0/2" -c "no ip access-group FILTRO-LAN in" \
         -r "Quitar ACL" -v "R1|ping 172.16.4.10 source Ethernet0/2|Success rate is [1-9]"
   sdnctl changes                 lista propuestas
@@ -15,10 +15,10 @@ Flujo de cambios (Jose):
   sdnctl restore R4              vuelve a unix:golden.cfg
   sdnctl log                     bitácora
 
-Fallas del lab (Jose):
+Fallas del lab:
   sdnctl fault list | fault break 1 | fault fix 1
 
-Sesión y agente (compañera):
+Sesión y agente:
   sdnctl user-add                crea un usuario de la CLI (contraseña con bcrypt)
   sdnctl login | logout          sesión de 8 horas; approve/reject/rollback/restore la exigen
   sdnctl diagnose "<síntoma>"    el agente consulta los routers y propone una corrección

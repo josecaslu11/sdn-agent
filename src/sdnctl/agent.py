@@ -1,4 +1,4 @@
-"""Agente de diagnóstico con el Claude Agent SDK (parte de la compañera).
+"""Agente de diagnóstico con el Claude Agent SDK.
 
 - Sin herramientas integradas (tools=[]): solo las de tools.py, todas de lectura salvo propose_change.
 - disallowed_tools bloquea Bash, Read, Write, Edit, WebFetch y WebSearch.
