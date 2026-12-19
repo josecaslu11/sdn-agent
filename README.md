@@ -76,6 +76,7 @@ se respalda la configuración, después se verifica el resultado y siempre se pu
 
 ## Topología del lab
 
+![Topología del lab en EVE-NG](docs/topologia-eve-ng.png)
 Cuatro routers Cisco IOL en cuadrado (R1–R2, R2–R4, R4–R3, R3–R1) con OSPF 1 área 0 configurado
 por interfaz. Las LAN están en R1 y R4. La interfaz **Ethernet0/3** de cada router es de gestión
 fuera de banda: va a la nube *Cloud1* de EVE-NG y **no participa en OSPF**, así el orquestador
