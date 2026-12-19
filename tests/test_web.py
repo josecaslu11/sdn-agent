@@ -14,6 +14,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "SESSION_FILE", tmp_path / "session.json")
     monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
     monkeypatch.setattr(changes, "PROPOSALS_DIR", tmp_path / "proposals")
+    monkeypatch.setattr(web, "DIAGNOSES_DIR", tmp_path / "diagnoses")
     monkeypatch.setattr(devices, "run_show", lambda router, command: SECRET_CONFIG)
     auth.create_user("ana", PASSWORD)
     return tmp_path
@@ -170,3 +171,73 @@ def test_aprobar_pide_confirmacion_y_muestra_indicador(client):
     r = client.get("/login")
     assert 'id="busy"' in r.text
     assert "Procesando" in r.text
+
+
+# ---------------------------------------------------------------- diagnóstico con propuesta en la misma página
+
+def _diagnose_creating_proposal(monkeypatch, calls):
+    async def fake_diagnose(symptom, model=None):
+        calls.append(symptom)
+        changes.save_proposal("R1", ["interface Ethernet0/2", "no shutdown"], "e0/2 apagada",
+                              [{"router": "R1", "command": "show ip interface brief", "expect": "up"}],
+                              author="agente")
+        return "Causa: R1 e0/2 está apagada."
+    monkeypatch.setattr(agent, "diagnose", fake_diagnose)
+
+
+def test_diagnostico_muestra_la_propuesta_con_botones(client, monkeypatch):
+    calls = []
+    _diagnose_creating_proposal(monkeypatch, calls)
+    login(client)
+    r = client.post("/diagnostico", data={"symptom": "VPC5 no se comunica"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/diagnostico/")
+    page = client.get(r.headers["location"])
+    assert "Causa: R1 e0/2 está apagada." in page.text
+    assert "no shutdown" in page.text
+    assert "Aprobar y aplicar" in page.text and "Rechazar" in page.text
+    assert f'name="next" value="{r.headers["location"]}"' in page.text
+
+
+def test_recargar_el_diagnostico_no_vuelve_a_llamar_al_agente(client, monkeypatch):
+    calls = []
+    _diagnose_creating_proposal(monkeypatch, calls)
+    login(client)
+    r = client.post("/diagnostico", data={"symptom": "VPC5 no se comunica"}, follow_redirects=False)
+    client.get(r.headers["location"])
+    client.get(r.headers["location"])
+    assert calls == ["VPC5 no se comunica"]
+
+
+def test_aprobar_desde_el_diagnostico_regresa_al_diagnostico(client, monkeypatch):
+    calls = []
+    _diagnose_creating_proposal(monkeypatch, calls)
+    login(client)
+    diag_url = client.post("/diagnostico", data={"symptom": "x"}, follow_redirects=False).headers["location"]
+    pid = changes.list_proposals()[0]["id"]
+
+    def fake_approve(pid, user=None):
+        p = changes.load_proposal(pid)
+        p["status"] = changes.VERIFIED
+        changes._save(p)
+        return p
+
+    monkeypatch.setattr(changes, "approve", fake_approve)
+    r = client.post(f"/propuestas/{pid}/approve", data={"next": diag_url}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith(diag_url + "?msg=")
+    page = client.get(r.headers["location"])
+    assert "verificado" in page.text
+    assert "Revertir al respaldo" in page.text
+
+
+@pytest.mark.parametrize("bad", ["https://evil.example", "//evil.example", "/bitacora", "/diagnostico/../x"])
+def test_next_no_permite_redirecciones_externas(client, monkeypatch, bad):
+    monkeypatch.setattr(changes, "reject", lambda pid, user=None, note="": {"status": changes.REJECTED})
+    login(client)
+    r = client.post("/propuestas/p1/reject", data={"next": bad}, follow_redirects=False)
+    assert r.headers["location"].startswith("/propuestas")
+
+
+def test_diagnostico_inexistente(client):
+    login(client)
+    r = client.get("/diagnostico/20990101-000000-ffff", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/diagnostico?msg=")

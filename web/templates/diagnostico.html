@@ -9,7 +9,7 @@
   <span class="ico">💡</span>
   <div>
     <b>Escribe solo el síntoma, no la causa.</b>
-    El agente consulta los routers y crea una propuesta en estado <b>pendiente</b>. Tú decides si la apruebas en la pantalla Propuestas.
+    El agente consulta los routers y crea una propuesta en estado <b>pendiente</b>. La puedes aprobar o rechazar aquí mismo, debajo del resultado.
   </div>
 </div>
 
@@ -29,9 +29,19 @@
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 {% if result %}
 <div class="card">
-  <div class="label">Resultado del agente</div>
+  <div class="label">Resultado del agente{% if diag %} <span class="muted" style="font-weight:400">· {{ diag.created_at }} · {{ diag.user }}</span>{% endif %}</div>
   <pre>{{ result }}</pre>
-  <a class="link" href="/propuestas">Ver propuestas →</a>
 </div>
+{% endif %}
+
+{% if diag %}
+  {% if proposals %}
+    {% for p in proposals %}
+      {% with next_url = "/diagnostico/" ~ diag.id %}{% include "_propuesta_card.html" %}{% endwith %}
+    {% endfor %}
+  {% else %}
+    <div class="card"><p class="muted" style="margin:0">El agente no registró ninguna propuesta en este diagnóstico.</p></div>
+  {% endif %}
+  <a class="link" href="/propuestas">Ver todas las propuestas →</a>
 {% endif %}
 {% endblock %}

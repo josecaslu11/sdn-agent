@@ -4,8 +4,11 @@ Usa las mismas funciones que la CLI: auth, devices, agent, changes, faults y aud
 No duplica lógica. Corre solo en la IP de Tailscale de la VM.
 """
 import asyncio
+import json
 import os
+import re
 import secrets
+from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
@@ -41,7 +44,7 @@ def _user(request: Request) -> str | None:
 def _page(request: Request, name: str, **context):
     context.setdefault("msg", request.query_params.get("msg"))
     context["user"] = _user(request)
-    context["active"] = ACTIVE.get(request.url.path, "")
+    context["active"] = context.get("active") or ACTIVE.get(request.url.path, "")
     return templates.TemplateResponse(request, name, context)
 
 
@@ -106,16 +109,71 @@ async def diagnose_form(request: Request):
     return _page(request, "diagnostico.html", symptom="", result=None, error=None)
 
 
+DIAGNOSES_DIR = ROOT / "data" / "diagnoses"
+_DIAG_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$")
+
+
+def _save_diagnosis(d: dict) -> None:
+    DIAGNOSES_DIR.mkdir(parents=True, exist_ok=True)
+    (DIAGNOSES_DIR / f"{d['id']}.json").write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _load_diagnosis(did: str) -> dict | None:
+    if not _DIAG_ID.match(did):
+        return None
+    path = DIAGNOSES_DIR / f"{did}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _proposal_for_view(pid: str) -> dict | None:
+    try:
+        p = changes.load_proposal(pid)
+    except changes.ChangeError:
+        return None
+    for check in p.get("check_results", []):
+        check["output"] = redact(check.get("output", ""))
+    if p.get("apply_output"):
+        p["apply_output"] = redact(p["apply_output"])
+    return p
+
+
 @app.post("/diagnostico")
 async def diagnose(request: Request, symptom: str = Form(...)):
-    if not _user(request):
+    user = _user(request)
+    if not user:
         return _to("/login")
+    started = changes._now()
     try:
         result = redact(await agent.diagnose(symptom))
         error = None
     except Exception as exc:
         result, error = None, f"{type(exc).__name__}: {exc}"
-    return _page(request, "diagnostico.html", symptom=symptom, result=result, error=error)
+    # Propuestas que el agente registró durante este diagnóstico
+    pids = [p["id"] for p in await run_in_threadpool(changes.list_proposals)
+            if p.get("author") == "agente" and p.get("created_at", "") >= started]
+    d = {
+        "id": datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2),
+        "symptom": symptom, "result": result, "error": error, "user": user,
+        "created_at": started, "proposals": sorted(pids),
+    }
+    await run_in_threadpool(_save_diagnosis, d)
+    # Redirigir (POST -> GET): recargar la página no vuelve a ejecutar el agente
+    return _to(f"/diagnostico/{d['id']}")
+
+
+@app.get("/diagnostico/{did}")
+async def diagnosis_view(request: Request, did: str):
+    if not _user(request):
+        return _to("/login")
+    d = await run_in_threadpool(_load_diagnosis, did)
+    if not d:
+        return _to("/diagnostico", f"No existe el diagnóstico {did}")
+    props = [p for p in [await run_in_threadpool(_proposal_for_view, pid) for pid in d["proposals"]] if p]
+    return _page(request, "diagnostico.html", symptom=d["symptom"], result=d["result"],
+                 error=d["error"], diag=d, proposals=props, revertible=changes.REVERTIBLE,
+                 active="diagnostico")
 
 
 # ---------------------------------------------------------------- fallas
@@ -179,37 +237,46 @@ async def proposal_detail(request: Request, pid: str):
     return _page(request, "propuesta.html", p=p, revertible=changes.REVERTIBLE)
 
 
-async def _act(request: Request, pid: str, action, label: str):
+def _next_url(next_url: str | None) -> str:
+    """Solo se permite volver a la lista de propuestas o a un diagnóstico (sin redirecciones abiertas)."""
+    if next_url and re.fullmatch(r"/diagnostico/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}", next_url):
+        return next_url
+    return "/propuestas"
+
+
+async def _act(request: Request, pid: str, action, label: str, next_url: str | None = None):
     user = _user(request)
     if not user:
         return _to("/login")
+    back = _next_url(next_url)
     try:
         p = await run_in_threadpool(lambda: action(pid, user))
-        return _to("/propuestas", f"{label}: {pid} -> {p['status']}")
+        return _to(back, f"{label}: {pid} -> {p['status']}")
     except Exception as exc:
-        return _to("/propuestas", f"Error en {label.lower()} de {pid}: {exc}")
+        return _to(back, f"Error en {label.lower()} de {pid}: {exc}")
 
 
 @app.post("/propuestas/{pid}/approve")
-async def approve(request: Request, pid: str):
-    return await _act(request, pid, changes.approve, "Aprobada")
+async def approve(request: Request, pid: str, next: str = Form("")):
+    return await _act(request, pid, changes.approve, "Aprobada", next)
 
 
 @app.post("/propuestas/{pid}/rollback")
-async def rollback(request: Request, pid: str):
-    return await _act(request, pid, changes.rollback, "Revertida")
+async def rollback(request: Request, pid: str, next: str = Form("")):
+    return await _act(request, pid, changes.rollback, "Revertida", next)
 
 
 @app.post("/propuestas/{pid}/reject")
-async def reject(request: Request, pid: str, note: str = Form("")):
+async def reject(request: Request, pid: str, note: str = Form(""), next: str = Form("")):
     user = _user(request)
     if not user:
         return _to("/login")
+    back = _next_url(next)
     try:
         p = await run_in_threadpool(changes.reject, pid, user, note)
-        return _to("/propuestas", f"Rechazada: {pid} -> {p['status']}")
+        return _to(back, f"Rechazada: {pid} -> {p['status']}")
     except Exception as exc:
-        return _to("/propuestas", f"Error al rechazar {pid}: {exc}")
+        return _to(back, f"Error al rechazar {pid}: {exc}")
 
 
 # ---------------------------------------------------------------- bitácora
