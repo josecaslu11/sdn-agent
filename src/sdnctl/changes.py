@@ -14,8 +14,10 @@
 - Reversión probada en IOL:  configure replace unix:pre-<id>.cfg force  -> "Rollback Done"
 """
 import json
+import os
 import re
 import secrets as _secrets
+import time
 from datetime import datetime, timezone
 
 from . import ROOT, audit
@@ -179,16 +181,44 @@ def _apply(conn, p: dict) -> tuple[bool, str]:
     return ok, out
 
 
-def run_checks(checks: list[dict]) -> list[dict]:
-    """Ejecuta las verificaciones (solo lectura, pasan por la lista blanca)."""
-    results = []
-    for chk in checks:
-        try:
-            out = run_show(chk["router"], chk["command"])
-            passed = re.search(chk["expect"], out) is not None
-        except Exception as exc:  # una verificación que falla no debe tumbar el flujo
-            out, passed = f"ERROR: {exc}", False
-        results.append({**chk, "passed": passed, "output": out[-1500:]})
+def _run_check(chk: dict) -> dict:
+    try:
+        out = run_show(chk["router"], chk["command"])
+        passed = re.search(chk["expect"], out) is not None
+    except Exception as exc:  # una verificación que falla no debe tumbar el flujo
+        out, passed = f"ERROR: {exc}", False
+    return {**chk, "passed": passed, "output": out[-1500:]}
+
+
+_sleep = time.sleep  # se reemplaza en las pruebas para no esperar
+
+
+def verify_timeout() -> int:
+    """Segundos máximos para esperar a que la red converja (SDN_VERIFY_TIMEOUT, por defecto 90)."""
+    try:
+        return max(0, int(os.getenv("SDN_VERIFY_TIMEOUT", "90")))
+    except ValueError:
+        return 90
+
+
+def run_checks(checks: list[dict], timeout: int | None = None, interval: int = 10) -> list[dict]:
+    """Ejecuta las verificaciones (solo lectura, pasan por la lista blanca).
+
+    Protocolos como OSPF tardan en converger después de un cambio (vecinos, SPF, rutas).
+    Por eso las verificaciones que fallan se repiten cada `interval` segundos hasta `timeout`.
+    Las que ya pasaron no se vuelven a ejecutar. Cada resultado indica en qué intento quedó.
+    """
+    timeout = verify_timeout() if timeout is None else timeout
+    max_attempts = 1 + (timeout // interval if interval > 0 else 0)
+    results = [None] * len(checks)
+    pending = list(range(len(checks)))
+    for attempt in range(1, max_attempts + 1):
+        for i in pending:
+            results[i] = {**_run_check(checks[i]), "attempts": attempt}
+        pending = [i for i in pending if not results[i]["passed"]]
+        if not pending or attempt == max_attempts:
+            break
+        _sleep(interval)
     return results
 
 
@@ -207,7 +237,8 @@ def approve(pid: str, user: str | None = None) -> dict:
     """Aprobación humana: respaldo -> aplicar -> verificar. Devuelve la propuesta actualizada.
 
     Si el router rechaza un comando, se revierte automáticamente al respaldo.
-    Si la verificación falla, queda en 'fallo_verificacion' y la CLI ofrece revertir.
+    La verificación se reintenta hasta SDN_VERIFY_TIMEOUT segundos para dar tiempo a que
+    OSPF converja. Si aun así falla, queda en 'fallo_verificacion' y la CLI ofrece revertir.
     """
     user = user or audit.current_user()
     p = load_proposal(pid)

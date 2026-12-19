@@ -76,7 +76,9 @@ def _print_proposal(p: dict) -> None:
         body += ["", f"Respaldo: {p['backup']}"]
     for r in p.get("check_results", []):
         mark = "[green]OK[/green]" if r["passed"] else "[red]FALLA[/red]"
-        body.append(f"  {mark} {r['router']}: {escape(r['command'])}")
+        tries = r.get("attempts", 1)
+        extra = f"  [dim](intento {tries})[/dim]" if tries > 1 else ""
+        body.append(f"  {mark} {r['router']}: {escape(r['command'])}{extra}")
     console.print(Panel("\n".join(body), title=f"Propuesta {p['id']}", expand=False))
 
 
@@ -220,7 +222,7 @@ def approve(pid: str, yes: bool = typer.Option(False, "--yes", "-y", help="No pr
         console.print("Cancelado: no se aplicó nada.")
         raise typer.Exit()
     try:
-        with console.status("Respaldando, aplicando y verificando..."):
+        with console.status(f"Respaldando, aplicando y verificando (espera hasta {changes.verify_timeout()} s a que la red converja)..."):
             p = changes.approve(pid)
     except KNOWN_ERRORS as exc:
         _fail(exc)

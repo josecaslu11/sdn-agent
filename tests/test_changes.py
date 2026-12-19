@@ -158,3 +158,47 @@ def test_fault_symptoms_do_not_reveal_cause():
     for f in faults.FAULTS.values():
         text = f["symptom"].lower()
         assert "acl" not in text and "hello" not in text and "172.16.40" not in text
+
+
+# ---------------------------------------------------------------- convergencia
+
+def test_verification_waits_for_convergence(env, monkeypatch, no_wait):
+    """OSPF tarda en converger: la verificación se reintenta hasta que pasa."""
+    router, state = env
+    answers = iter(["Success rate is 0 percent (0/5)"] * 2 + ["Success rate is 100 percent (5/5)"])
+    monkeypatch.setattr(changes, "run_show", lambda r, c: next(answers))
+    p = changes.save_proposal("R4", ["interface Ethernet0/0", "no ip ospf hello-interval"], "ospf", CHECK)
+    p = changes.approve(p["id"])
+    assert p["status"] == changes.VERIFIED
+    assert p["check_results"][0]["attempts"] == 3
+    assert no_wait == [10, 10]
+
+
+def test_verification_gives_up_after_timeout(env, monkeypatch, no_wait):
+    router, state = env
+    state["ping"] = "Success rate is 0 percent (0/5)"
+    monkeypatch.setenv("SDN_VERIFY_TIMEOUT", "30")
+    p = changes.save_proposal("R1", ACL_FIX, "nunca converge", CHECK)
+    p = changes.approve(p["id"])
+    assert p["status"] == changes.VERIFY_FAILED
+    assert p["check_results"][0]["attempts"] == 4
+    assert no_wait == [10, 10, 10]
+
+
+def test_passed_checks_are_not_repeated(monkeypatch, no_wait):
+    calls = []
+
+    def fake_show(router, command):
+        calls.append(command)
+        if command.startswith("ping"):
+            return "Success rate is 100 percent"
+        return "FULL" if calls.count(command) >= 2 else "INIT"
+
+    monkeypatch.setattr(changes, "run_show", fake_show)
+    checks = [
+        {"router": "R1", "command": "ping 172.16.4.10", "expect": "Success rate is [1-9]"},
+        {"router": "R4", "command": "show ip ospf neighbor", "expect": "FULL"},
+    ]
+    results = changes.run_checks(checks, timeout=60)
+    assert all(r["passed"] for r in results)
+    assert calls.count("ping 172.16.4.10") == 1
