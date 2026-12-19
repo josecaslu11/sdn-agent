@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Network Trooper · Control del lab</title>
+<title>Network Trooper · Agente administrador de red</title>
 <style>
   :root {
     --bg: #f4f6fb; --card: #ffffff; --ink: #111827; --muted: #6b7280; --line: #e5e7eb;
@@ -167,13 +167,14 @@
 <header>
   <div class="bar">
     <div class="brand">
-      <svg class="nt-logo" viewBox="0 0 40 44" width="38" height="42" role="img" aria-label="Network Trooper">
-        <path d="M20 2 L37 8 V21 C37 31 30 38 20 42 C10 38 3 31 3 21 V8 Z" fill="#fff" fill-opacity=".14" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
-        <g stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M12 15 L28 15 M12 15 L12 27 M28 15 L28 27 M12 27 L28 27"/></g>
-        <g fill="#c7d2fe" stroke="#fff" stroke-width="1.4"><circle cx="12" cy="15" r="3.2"/><circle cx="28" cy="15" r="3.2"/><circle cx="12" cy="27" r="3.2"/><circle cx="28" cy="27" r="3.2"/></g>
-        <text x="20" y="38.5" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fff" font-family="Inter,system-ui,sans-serif">NT</text>
+      <svg class="nt-logo" viewBox="0 0 44 42" width="40" height="38" role="img" aria-label="Network Trooper">
+        <path d="M11 29 L13.5 38 M33 29 L30.5 38" stroke="#c7d2fe" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M6 27 C6 10 13 2.5 22 2.5 C31 2.5 38 10 38 27 Z" fill="#fff" fill-opacity=".16" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M12.5 10 C14.5 6.8 17.8 5.3 21 5.1" stroke="#fff" stroke-opacity=".55" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+        <rect x="2" y="25.5" width="40" height="5" rx="2.5" fill="#c7d2fe" stroke="#fff" stroke-width="1.6"/>
+        <text x="22" y="21" text-anchor="middle" font-size="11.5" font-weight="800" fill="#fff" font-family="Inter,system-ui,sans-serif" letter-spacing=".5">NT</text>
       </svg>
-      <div class="name">Network Trooper<small>NT · Control del lab SDN</small></div>
+      <div class="name">Network Trooper<small>Agente administrador de red</small></div>
     </div>
     <nav>
       <a href="/" data-busy="Consultando los routers por SSH" class="{{ 'active' if active == 'routers' }}">Routers</a>
