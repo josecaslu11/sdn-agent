@@ -32,7 +32,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from . import agent, audit, auth, changes, devices, faults, vault
+from . import agent, audit, auth, changes, costs, devices, faults, vault
 from .guard import CommandNotAllowed
 from .redact import redact
 
@@ -140,7 +140,7 @@ def diagnose(symptom: str):
     console.print(f"[dim]Diagnóstico solicitado por {escape(user)}. Consultando la red...[/dim]")
     try:
         with console.status("El agente está diagnosticando..."):
-            result = agent.run_diagnosis(symptom)
+            result = agent.run_diagnosis(symptom, user=user)
     except Exception as exc:  # errores del SDK, de la CLI de Claude o de la red
         _fail(exc)
     console.print(Panel(result or "(sin respuesta)", title="Diagnóstico", border_style="cyan"))
@@ -286,6 +286,19 @@ def log(limit: int = typer.Option(20, "--limit", "-n")):
         detail = {k: v for k, v in e.items() if k not in ("ts", "user", "action")}
         table.add_row(e["ts"], e["user"], e["action"], escape(json.dumps(detail, ensure_ascii=False)[:90]))
     console.print(table)
+
+
+@app.command("costos")
+def costos_cmd():
+    """Costo del agente: hoy, este mes y total, y el modelo en uso."""
+    s = costs.summary()
+    table = Table("Periodo", "Costo (USD)", "Consultas", "Tokens")
+    for label, key in (("Hoy", "today"), ("Este mes", "month"), ("Total", "all")):
+        t = s[key]
+        table.add_row(label, f"${t['usd']:.4f}", str(t["queries"]), f"{t['tokens']:,}")
+    console.print(table)
+    console.print(f"Modelo en uso: [bold]{escape(agent.model_name())}[/bold]  ·  zona horaria {s['timezone']}")
+    console.print("[dim]Con el plan Pro no se cobra por consulta: es el costo equivalente en la API.[/dim]")
 
 
 # ---------------------------------------------------------------- fallas del lab

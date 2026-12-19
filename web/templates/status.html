@@ -1,22 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap">
-  <div>
-    <h2>Estado de los routers</h2>
-    <p>Lo que ve el sistema en cada router ahora mismo. Una interfaz en <b>up/up</b> está bien. Si ves <b>down</b> o falta un vecino OSPF, hay un problema.</p>
-  </div>
-  <a class="btn ghost" href="/" data-busy="Consultando los routers por SSH...">Actualizar</a>
-</div>
-
-<div class="help info">
-  <span class="ico">ℹ️</span>
-  <div>
-    <b>Cómo leer esta pantalla</b>
-    <ol>
-      <li><b>ip interface brief:</b> cada interfaz y su IP. <code>up up</code> = funcionando.</li>
-      <li><b>ip ospf neighbor:</b> los routers vecinos. <code>FULL</code> = se hablan bien.</li>
-    </ol>
-  </div>
+<div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+  <h2>Estado actual de los routers</h2>
+  <a class="btn ghost" href="/" data-busy="Consultando los routers por SSH">Actualizar</a>
 </div>
 
 <div class="grid">
@@ -25,7 +11,7 @@
     <h3>{{ row.router }}</h3>
     {% for command, output in row.outputs %}
       <div class="label">{{ command }}</div>
-      <pre>{{ output }}</pre>
+      <pre style="white-space:pre;overflow-x:auto;font-size:12.5px">{{ output }}</pre>
     {% endfor %}
   </div>
 {% endfor %}

@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from sdnctl import agent, audit, auth, changes, devices, faults, web
+from sdnctl import agent, audit, auth, changes, costs, devices, faults, web
 
 PASSWORD = "contraseña-de-prueba-larga"
 SECRET_CONFIG = "username admin secret 9 $9$HASHSECRETO\nhostname R1"
@@ -17,6 +17,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
     monkeypatch.setattr(changes, "PROPOSALS_DIR", tmp_path / "proposals")
     monkeypatch.setattr(web, "DIAGNOSES_DIR", tmp_path / "diagnoses")
+    monkeypatch.setattr(costs, "COSTS_FILE", tmp_path / "costs.jsonl")
     monkeypatch.setattr(devices, "run_show", lambda router, command: SECRET_CONFIG)
     auth.create_user("ana", PASSWORD)
     return tmp_path
@@ -62,7 +63,7 @@ def test_estado_no_muestra_secretos(client):
 def test_diagnostico_envia_solo_el_sintoma(client, monkeypatch):
     recibido = {}
 
-    async def fake_ask(message, session_id=None, model=None):
+    async def fake_ask(message, session_id=None, model=None, **kw):
         recibido["message"], recibido["session_id"] = message, session_id
         return {"text": "Causa: interfaz con IP incorrecta.\nenable secret 9 $9$OTRO", "session_id": "s1"}
 
@@ -181,7 +182,7 @@ def test_aprobar_pide_confirmacion_y_muestra_indicador(client):
 # ---------------------------------------------------------------- diagnóstico con propuesta en la misma página
 
 def _diagnose_creating_proposal(monkeypatch, calls):
-    async def fake_ask(message, session_id=None, model=None):
+    async def fake_ask(message, session_id=None, model=None, **kw):
         calls.append(message)
         changes.save_proposal("R1", ["interface Ethernet0/2", "no shutdown"], "e0/2 apagada",
                               [{"router": "R1", "command": "show ip interface brief", "expect": "up"}],
@@ -254,7 +255,7 @@ def _start(client, monkeypatch, replies):
     """Inicia una conversación; `replies` es una lista de funciones (message, session_id) -> dict."""
     seen = []
 
-    async def fake_ask(message, session_id=None, model=None):
+    async def fake_ask(message, session_id=None, model=None, **kw):
         seen.append((message, session_id))
         return replies.pop(0)(message, session_id)
 
@@ -343,3 +344,49 @@ def test_chat_no_repite_propuestas_del_mismo_segundo(client, monkeypatch):
     agent_turns = [m for m in d["messages"] if m["role"] == "agent"]
     assert len(agent_turns[0]["proposals"]) == 1
     assert agent_turns[1]["proposals"] == []
+
+
+# ---------------------------------------------------------------- marca, routers y costos
+
+def test_marca_network_trooper(client):
+    r = client.get("/login")
+    assert "Network Trooper" in r.text and "sdnctl" not in r.text.split("<body")[1]
+    login(client)
+    page = client.get("/").text
+    assert "Network Trooper" in page and ">Routers<" in page and ">Costos<" in page
+    assert "Estado actual de los routers" in page and "Cómo leer esta pantalla" not in page
+    assert "Actualizar" in page
+
+
+def test_diagnostico_sin_sugerencias_y_enter_envia(client):
+    login(client)
+    page = client.get("/diagnostico").text
+    assert "placeholder" not in page and "VPC6 no puede salir" not in page
+    assert "Procesando" in page and "requestSubmit" in page
+
+
+def test_costos_por_periodo(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    costs.record(0.10, "haiku", {"input_tokens": 100, "output_tokens": 50}, user="ana", now=now - timedelta(days=40))
+    costs.record(0.20, "haiku", {"input_tokens": 200, "output_tokens": 80}, user="ana", now=now - timedelta(minutes=5))
+    login(client)
+    costs.record(0.05, "sonnet", {"input_tokens": 10, "output_tokens": 5}, user="ana", conversation="20261219-000000-abcd")
+    page = client.get("/costos").text
+    assert "Modelo en uso" in page
+    assert "$0.3500" in page            # desde el inicio
+    assert "$0.0500" in page            # sesión actual (después del login)
+    assert "20261219-000000-abcd" in page
+
+
+def test_chat_registra_usuario_y_conversacion(client, monkeypatch):
+    recibido = {}
+
+    async def fake_ask(message, session_id=None, model=None, user=None, conversation=None):
+        recibido.update(user=user, conversation=conversation)
+        return {"text": "ok", "session_id": "s", "cost_usd": 0.01, "model": "haiku"}
+
+    monkeypatch.setattr(agent, "ask", fake_ask)
+    login(client)
+    url = client.post("/diagnostico", data={"symptom": "algo pasa"}, follow_redirects=False).headers["location"]
+    assert recibido == {"user": "ana", "conversation": url.rsplit("/", 1)[1]}

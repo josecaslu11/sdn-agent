@@ -8,7 +8,7 @@ import json
 import os
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
@@ -17,13 +17,13 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import ROOT, agent, audit, auth, changes, devices, faults
+from . import ROOT, agent, audit, auth, changes, costs, devices, faults
 from .redact import redact
 
 ROUTERS = ["R1", "R2", "R3", "R4"]
 STATUS_COMMANDS = ["show ip interface brief", "show ip ospf neighbor"]
-ACTIVE = {"/": "estado", "/diagnostico": "diagnostico", "/propuestas": "propuestas",
-          "/fallas": "fallas", "/bitacora": "bitacora"}
+ACTIVE = {"/": "routers", "/diagnostico": "diagnostico", "/propuestas": "propuestas",
+          "/fallas": "fallas", "/bitacora": "bitacora", "/costos": "costos"}
 
 templates = Jinja2Templates(directory=str(ROOT / "web" / "templates"))
 
@@ -65,6 +65,7 @@ async def login_form(request: Request):
 async def login(request: Request, username: str = Form(...), password: str = Form(...)):
     if await run_in_threadpool(auth.authenticate, username, password):
         request.session["user"] = username
+        request.session["login_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         audit.log_event("web_login", cli_user=username)
         return _to("/")
     audit.log_event("web_login_fallido", cli_user=username)
@@ -184,14 +185,16 @@ async def _agent_turn(d: dict, text: str, user: str) -> None:
     reply = {"role": "agent", "ts": None, "text": "", "error": None, "proposals": []}
     try:
         try:
-            out = await agent.ask(text, session_id=d.get("session_id"))
+            out = await agent.ask(text, session_id=d.get("session_id"), user=user, conversation=d["id"])
         except Exception:
             if not d.get("session_id"):
                 raise
             # La sesión anterior no se pudo retomar: se continúa en una nueva con el historial reciente
-            out = await agent.ask(_fallback_prompt(d, text))
+            out = await agent.ask(_fallback_prompt(d, text), user=user, conversation=d["id"])
         d["session_id"] = out.get("session_id") or d.get("session_id")
         reply["text"] = redact(out.get("text", ""))
+        reply["cost_usd"] = out.get("cost_usd")
+        reply["model"] = out.get("model")
     except Exception as exc:
         reply["error"] = f"{type(exc).__name__}: {exc}"
     reply["ts"] = changes._now()
@@ -360,6 +363,16 @@ async def reject(request: Request, pid: str, note: str = Form(""), next: str = F
         return _to(back, f"Rechazada: {pid} -> {p['status']}")
     except Exception as exc:
         return _to(back, f"Error al rechazar {pid}: {exc}")
+
+
+# ---------------------------------------------------------------- costos
+
+@app.get("/costos")
+async def costs_page(request: Request):
+    if not _user(request):
+        return _to("/login")
+    summary = await run_in_threadpool(costs.summary, request.session.get("login_at"))
+    return _page(request, "costos.html", s=summary, model=agent.model_name())
 
 
 # ---------------------------------------------------------------- bitácora
