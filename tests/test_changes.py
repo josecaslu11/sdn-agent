@@ -91,7 +91,7 @@ def test_proposal_is_pending_and_does_not_touch_router(env):
 def test_approve_backup_apply_verify(env):
     router, _ = env
     p = changes.save_proposal("R1", ACL_FIX, "Quitar ACL", CHECK)
-    p = changes.approve(p["id"], user="jose")
+    p = changes.approve(p["id"], user="operador")
     assert p["status"] == changes.VERIFIED
     assert p["backup"] == f"unix:pre-{p['id']}.cfg"
     assert router.timing[0] == f"copy running-config unix:pre-{p['id']}.cfg"

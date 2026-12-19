@@ -1,7 +1,7 @@
 """Bitácora JSONL de acciones en logs/audit.jsonl.
 
-Versión mínima (Jose) para que changes.py registre todo. La compañera puede ampliarla
-(por ejemplo, para registrar cada herramienta del agente desde el hook PreToolUse).
+Registra los logins, las acciones del flujo de cambios y cada herramienta que usa el agente
+(desde el hook PreToolUse de agent.py).
 
 Cada línea: {"ts": ..., "user": ..., "action": ..., ...datos}
 """

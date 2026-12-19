@@ -1,4 +1,4 @@
-"""Herramientas que ve Claude (parte de la compañera).
+"""Herramientas que ve Claude.
 
 Reglas:
 - Las de lectura pasan por devices.run_show() (lista blanca de guard.py) y luego por redact().

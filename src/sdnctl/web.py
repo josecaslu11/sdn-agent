@@ -1,7 +1,7 @@
-"""Interfaz web de sdnctl (parte de la compañera).
+"""Interfaz web de sdnctl.
 
 Usa las mismas funciones que la CLI: auth, devices, agent, changes, faults y audit.
-No duplica lógica. Corre solo en la IP de Tailscale de la VM.
+No duplica lógica. Se publica con uvicorn en el puerto 8000.
 """
 import asyncio
 import json
