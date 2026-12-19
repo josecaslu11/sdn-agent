@@ -1,13 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Fallas del lab</h2>
-<p class="muted" style="margin-top:0">Crea una falla a propósito para probar al agente. Reparar la restaura con la configuración buena (golden).</p>
+<div class="page-head">
+  <h2>Fallas del lab</h2>
+  <p>Crea una falla a propósito para probar al agente. <b>Romper</b> daña la configuración de un router. <b>Reparar</b> la restaura.</p>
+</div>
+
 <table>
-  <tr><th>#</th><th>Categoría</th><th>Routers</th><th>Síntoma para el agente</th><th>Acciones</th></tr>
+  <tr><th>#</th><th>Descripción</th><th>Router</th><th>Síntomas</th><th>Acciones</th></tr>
   {% for f in items %}
   <tr>
     <td><b>{{ f.n }}</b></td>
-    <td>{{ f.category }}</td>
+    <td>
+      <div style="font-weight:600;margin-bottom:4px">{{ f.category }}</div>
+      <div>{{ f.description }}</div>
+      <details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:13px">Ver comandos</summary>
+        {% for router, cmds in f.routers.items() %}<pre style="margin-top:6px">{{ router }}
+{{ cmds | join("\n") }}</pre>{% endfor %}
+      </details>
+    </td>
     <td>{{ f.routers | join(", ") }}</td>
     <td>{{ f.symptom }}</td>
     <td style="white-space:nowrap">

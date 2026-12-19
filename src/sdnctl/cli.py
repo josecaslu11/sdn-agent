@@ -32,7 +32,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from . import agent, audit, auth, changes, devices, faults, vault
+from . import agent, audit, auth, changes, costs, devices, faults, vault
 from .guard import CommandNotAllowed
 from .redact import redact
 
@@ -71,12 +71,15 @@ def _print_proposal(p: dict) -> None:
     body += [f"  [green]+ {escape(c)}[/green]" for c in p["commands"]]
     if p["checks"]:
         body += ["", "[bold]Verificación posterior:[/bold]"]
-        body += [f"  {c['router']}: {escape(c['command'])}  (espera /{escape(c['expect'])}/)" for c in p["checks"]]
+        body += [f"  {c['router']}: {escape(c['command'])}  (espera /{escape(c['expect'])}/"
+                 + (f", sin /{escape(c['absent'])}/" if c.get("absent") else "") + ")" for c in p["checks"]]
     if p.get("backup"):
         body += ["", f"Respaldo: {p['backup']}"]
     for r in p.get("check_results", []):
         mark = "[green]OK[/green]" if r["passed"] else "[red]FALLA[/red]"
-        body.append(f"  {mark} {r['router']}: {escape(r['command'])}")
+        tries = r.get("attempts", 1)
+        extra = f"  [dim](intento {tries})[/dim]" if tries > 1 else ""
+        body.append(f"  {mark} {r['router']}: {escape(r['command'])}{extra}")
     console.print(Panel("\n".join(body), title=f"Propuesta {p['id']}", expand=False))
 
 
@@ -137,7 +140,7 @@ def diagnose(symptom: str):
     console.print(f"[dim]Diagnóstico solicitado por {escape(user)}. Consultando la red...[/dim]")
     try:
         with console.status("El agente está diagnosticando..."):
-            result = agent.run_diagnosis(symptom)
+            result = agent.run_diagnosis(symptom, user=user)
     except Exception as exc:  # errores del SDK, de la CLI de Claude o de la red
         _fail(exc)
     console.print(Panel(result or "(sin respuesta)", title="Diagnóstico", border_style="cyan"))
@@ -172,15 +175,19 @@ def propose(
     command: list[str] = typer.Option(..., "--cmd", "-c", help="Comando de configuración (repetible)"),
     reason: str = typer.Option(..., "--reason", "-r", help="Motivo del cambio"),
     verify: list[str] = typer.Option(None, "--verify", "-v",
-                                     help='Verificación "ROUTER|comando|regex esperada" (repetible)'),
+                                     help='Verificación "ROUTER|comando|regex esperada[|regex que NO debe aparecer]" (repetible)'),
 ):
     """Registra una propuesta manual (pendiente). Útil para probar y para el 'cambio dañino' de la demo."""
     checks = []
     for item in verify or []:
-        parts = item.split("|", 2)
-        if len(parts) != 3:
-            _fail(changes.ChangeError(f'Formato de --verify inválido: "{item}" (usa ROUTER|comando|regex)'))
-        checks.append({"router": parts[0], "command": parts[1], "expect": parts[2]})
+        parts = item.split("|", 3)
+        if len(parts) not in (3, 4):
+            _fail(changes.ChangeError(
+                f'Formato de --verify inválido: "{item}" (usa ROUTER|comando|regex[|regex ausente])'))
+        chk = {"router": parts[0], "command": parts[1], "expect": parts[2]}
+        if len(parts) == 4 and parts[3]:
+            chk["absent"] = parts[3]
+        checks.append(chk)
     try:
         p = changes.save_proposal(router, command, reason, checks, author=audit.current_user())
     except KNOWN_ERRORS as exc:
@@ -220,7 +227,7 @@ def approve(pid: str, yes: bool = typer.Option(False, "--yes", "-y", help="No pr
         console.print("Cancelado: no se aplicó nada.")
         raise typer.Exit()
     try:
-        with console.status("Respaldando, aplicando y verificando..."):
+        with console.status(f"Respaldando, aplicando y verificando (espera hasta {changes.verify_timeout()} s a que la red converja)..."):
             p = changes.approve(pid)
     except KNOWN_ERRORS as exc:
         _fail(exc)
@@ -281,14 +288,28 @@ def log(limit: int = typer.Option(20, "--limit", "-n")):
     console.print(table)
 
 
+@app.command("costos")
+def costos_cmd():
+    """Costo del agente: hoy, este mes y total, y el modelo en uso."""
+    s = costs.summary()
+    table = Table("Periodo", "Costo (USD)", "Consultas", "Tokens")
+    for label, key in (("Hoy", "today"), ("Este mes", "month"), ("Total", "all")):
+        t = s[key]
+        table.add_row(label, f"${t['usd']:.4f}", str(t["queries"]), f"{t['tokens']:,}")
+    console.print(table)
+    console.print(f"Modelo en uso: [bold]{escape(agent.model_name())}[/bold]  ·  zona horaria {s['timezone']}")
+    console.print("[dim]Con el plan Pro no se cobra por consulta: es el costo equivalente en la API.[/dim]")
+
+
 # ---------------------------------------------------------------- fallas del lab
 
 @fault_app.command("list")
 def fault_list():
     """Lista las fallas disponibles y el síntoma que se le da al agente."""
-    table = Table("#", "Categoría", "Routers", "Síntoma para el agente")
+    table = Table("#", "Descripción", "Router", "Síntomas")
     for n, f in faults.FAULTS.items():
-        table.add_row(str(n), f["category"], ", ".join(f["routers"]), f["symptom"])
+        table.add_row(str(n), f"[bold]{escape(f['category'])}[/bold]\n{escape(f['description'])}",
+                      ", ".join(f["routers"]), escape(f["symptom"]))
     console.print(table)
 
 

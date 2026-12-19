@@ -32,10 +32,16 @@ def test_inventory_has_four_routers():
     assert set(devices.load_inventory()) == {"R1", "R2", "R3", "R4"}
 
 
-def test_run_show_sends_normalized_command(fake_conn):
-    out = devices.run_show("r1", "  SHOW ip ospf   neighbor ")
+def test_run_show_compacts_spaces(fake_conn):
+    out = devices.run_show("r1", "  show ip ospf   neighbor ")
     assert "FULL" in out
     assert fake_conn.sent == ["show ip ospf neighbor"]
+
+
+def test_run_show_keeps_acl_name_case(fake_conn):
+    """Los nombres de ACL distinguen mayúsculas en IOS: no se deben pasar a minúsculas."""
+    devices.run_show("R1", "show access-lists FILTRO-LAN")
+    assert fake_conn.sent == ["show access-lists FILTRO-LAN"]
 
 
 def test_run_show_blocks_config_before_connecting(fake_conn):

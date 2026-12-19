@@ -1,20 +1,150 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Diagnóstico con el agente</h2>
+<style>
+  .chat { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
+  .bubble { max-width: 86%; padding: 14px 16px; border-radius: 14px; line-height: 1.5; }
+  .bubble .who { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; margin-bottom: 6px; }
+  .bubble.user .who { color: #4338ca; }
+  .bubble .txt { white-space: pre-wrap; word-wrap: break-word; }
+  .bubble.user { align-self: flex-end; background: var(--brand-soft); border: 1px solid var(--brand-line); color: #1e1b4b; }
+  .bubble.agent { align-self: flex-start; background: #fff; border: 1px solid #e5e7eb; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+  .bubble.agent.err { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
+  .agent-props { align-self: stretch; margin-left: 0; }
+  .composer textarea { width: 100%; min-height: 70px; resize: vertical; }
+  .bubble.pending .txt { color: var(--muted); font-weight: 600; }
+  .typing { display: inline-flex; gap: 5px; margin-left: 8px; vertical-align: middle; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--brand-2); animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+  .recent a { display: block; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: inherit; }
+  .recent a:hover { background: var(--brand-soft); }
+</style>
+
+<div class="page-head">
+  <h2>Diagnóstico con el agente</h2>
+  <p>Describe el síntoma y conversa con el agente. Él revisa los routers por su cuenta y te propone cambios, pero no aplica nada.</p>
+</div>
+
+{% if not diag %}
+<div class="help info">
+  <span class="ico">💡</span>
+  <div>
+    <b>Escribe solo el síntoma, no la causa.</b>
+    Después puedes seguir conversando con él. Si crea una propuesta, la apruebas o rechazas aquí mismo.
+  </div>
+</div>
+
 <div class="card">
-  <p class="muted" style="margin-top:0">Escribe solo el síntoma. El agente consulta los routers y registra propuestas, pero no aplica nada.</p>
-  <form method="post" action="/diagnostico" class="row"
-        data-busy="Diagnosticando... el agente puede tardar hasta un minuto.">
-    <input name="symptom" value="{{ symptom }}" placeholder="Ej.: VPC6 no puede salir de su red" required>
-    <button class="btn">Diagnosticar</button>
+  <form method="post" action="/diagnostico" class="chat-form" data-nobusy>
+    <label class="field"><span class="label">Síntoma</span>
+      <div class="row">
+        <input name="symptom" value="{{ symptom }}" required autofocus autocomplete="off">
+        <button class="btn big">Diagnosticar</button>
+      </div>
+    </label>
   </form>
 </div>
-{% if error %}<div class="err">{{ error }}</div>{% endif %}
-{% if result %}
-<div class="card">
-  <div class="label">Resultado</div>
-  <pre>{{ result }}</pre>
-  <a href="/propuestas">Ver propuestas →</a>
+
+<div class="chat" id="pending-area"></div>
+
+{% if recent %}
+<div class="card recent">
+  <div class="label">Conversaciones recientes</div>
+  {% for r in recent %}
+    <a href="/diagnostico/{{ r.id }}"><b>{{ r.symptom }}</b><br>
+      <span class="muted" style="font-size:13px">{{ r.created_at }} · {{ r.turns }} mensaje{{ "s" if r.turns != 1 }}</span></a>
+  {% endfor %}
 </div>
 {% endif %}
+
+{% else %}
+<div class="row" style="justify-content:space-between;margin-bottom:14px">
+  <span class="muted" style="font-size:13px">Conversación <code>{{ diag.id }}</code> · iniciada por {{ diag.user }}</span>
+  <a class="btn ghost" href="/diagnostico">+ Nueva conversación</a>
+</div>
+
+<div class="chat">
+  {% for m in messages %}
+    {% if m.role == "user" %}
+      <div class="bubble user">
+        <div class="who">{{ m.user or "Tú" }}{% if loop.first %} · síntoma{% endif %}</div>
+        <div class="txt">{{ m.text }}</div>
+      </div>
+    {% else %}
+      <div class="bubble agent{% if m.error %} err{% endif %}" {% if loop.last %}id="ultimo"{% endif %}>
+        <div class="who">Agente</div>
+        {% if m.error %}<div class="txt">No se pudo obtener respuesta: {{ m.error }}</div>
+        {% else %}<div class="txt">{{ m.text }}</div>{% endif %}
+      </div>
+      {% for pid in m.proposals or [] %}
+        {% if cards[pid] %}
+        <div class="agent-props">
+          {% with p = cards[pid], next_url = "/diagnostico/" ~ diag.id %}{% include "_propuesta_card.html" %}{% endwith %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+  {% endfor %}
+</div>
+
+<div class="chat" id="pending-area"></div>
+
+<div class="card composer">
+  <form method="post" action="/diagnostico/{{ diag.id }}/mensaje" class="chat-form" data-nobusy>
+    <label class="field"><span class="label">Escribe al agente</span>
+      <textarea name="text" required autofocus rows="2"></textarea>
+    </label>
+    <div class="row" style="justify-content:space-between">
+      <span class="muted" style="font-size:13px">Enter envía · Shift+Enter nueva línea</span>
+      <button class="btn big">Enviar</button>
+    </div>
+  </form>
+</div>
+<a class="link" href="/propuestas">Ver todas las propuestas →</a>
+
+{% endif %}
+<script>
+  // Ir al último mensaje
+  (document.getElementById('ultimo') || {}).scrollIntoView?.({block: 'start'});
+
+  function bubble(cls, who, text) {
+    var b = document.createElement('div');
+    b.className = 'bubble ' + cls;
+    var w = document.createElement('div'); w.className = 'who'; w.textContent = who;
+    var t = document.createElement('div'); t.className = 'txt'; t.textContent = text;
+    b.appendChild(w); b.appendChild(t);
+    return b;
+  }
+
+  document.querySelectorAll('form.chat-form').forEach(function (form) {
+    var field = form.querySelector('textarea, input[name]');
+    // Enter envía; Shift+Enter agrega una línea (solo en el cuadro de texto)
+    if (field && field.tagName === 'TEXTAREA') {
+      field.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+      });
+    }
+    form.addEventListener('submit', function (e) {
+      var text = (field.value || '').trim();
+      if (!text) { e.preventDefault(); return; }
+      if (form.dataset.sent) { e.preventDefault(); return; }   // evita enviar dos veces
+      form.dataset.sent = '1';
+      form.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+      field.readOnly = true;
+      // Mostrar el mensaje y la respuesta en curso mientras el servidor trabaja
+      var area = document.getElementById('pending-area');
+      area.appendChild(bubble('user', {{ user | tojson }}, text));
+      var p = bubble('agent pending', 'Agente', 'Procesando');
+      var dots = document.createElement('span'); dots.className = 'typing';
+      dots.innerHTML = '<i></i><i></i><i></i>';
+      p.querySelector('.txt').appendChild(dots);
+      var secs = document.createElement('div'); secs.className = 'muted'; secs.style.fontSize = '13px'; secs.style.marginTop = '6px';
+      p.appendChild(secs);
+      area.appendChild(p);
+      var start = Date.now();
+      setInterval(function () { secs.textContent = 'El agente está revisando los routers · ' + Math.floor((Date.now() - start) / 1000) + ' s'; }, 1000);
+      p.scrollIntoView({block: 'center', behavior: 'smooth'});
+    });
+  });
+</script>
 {% endblock %}

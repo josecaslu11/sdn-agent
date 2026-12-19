@@ -16,11 +16,18 @@ class CommandNotAllowed(Exception):
 
 
 def normalize(command: str) -> str:
+    """Versión en minúsculas y con espacios simples, SOLO para validar."""
     return " ".join(command.strip().lower().split())
 
 
 def check_command(command: str) -> str:
-    """Devuelve el comando normalizado si es de solo lectura; si no, lanza CommandNotAllowed."""
+    """Valida que el comando sea de solo lectura y lo devuelve listo para enviar al router.
+
+    La validación se hace en minúsculas, pero se devuelve el comando con sus mayúsculas
+    originales (solo se compactan los espacios): en IOS los nombres de ACL, route-maps y
+    similares distinguen mayúsculas, y 'show access-lists FILTRO-LAN' no es lo mismo que
+    'show access-lists filtro-lan'.
+    """
     if "\n" in command or "\r" in command:
         raise CommandNotAllowed("No se permiten varios comandos en una sola llamada")
     cmd = normalize(command)
@@ -29,4 +36,4 @@ def check_command(command: str) -> str:
     for word in FORBIDDEN_WORDS:
         if word in cmd:
             raise CommandNotAllowed(f"Palabra prohibida '{word}' en: '{command}'")
-    return cmd
+    return " ".join(command.strip().split())

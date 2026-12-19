@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+  .stat .v { font-size: 30px; font-weight: 800; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+  .stat .s { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  @media (max-width: 900px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+</style>
+
+<div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+  <h2>Costos del agente</h2>
+  <a class="btn ghost" href="/costos" data-busy="Calculando costos">Actualizar</a>
+</div>
+
+<div class="card" style="margin-bottom:20px">
+  <dl class="kv">
+    <dt>Modelo en uso</dt><dd><b>{{ model }}</b></dd>
+    <dt>Zona horaria</dt><dd>{{ s.timezone }}</dd>
+    <dt>Registro desde</dt><dd>{{ s.since or "todavía no hay consultas" }}</dd>
+  </dl>
+</div>
+
+<div class="stats">
+  {% for label, t in [("Sesión actual", s.session), ("Hoy", s.today), ("Este mes", s.month), ("Desde el inicio", s.all)] %}
+  <div class="card stat">
+    <div class="label">{{ label }}</div>
+    {% if t is none %}
+      <div class="v">—</div><div class="s">Vuelve a iniciar sesión para medir esta sesión</div>
+    {% else %}
+      <div class="v">${{ "%.4f" | format(t.usd) }}</div>
+      <div class="s">{{ t.queries }} consulta{{ "s" if t.queries != 1 }} · {{ "{:,}".format(t.tokens) }} tokens</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<p class="muted" style="font-size:13px;margin:-6px 0 18px">Costo que reporta el Claude Agent SDK en USD. Con la sesión del plan Pro no se cobra por consulta: es el costo equivalente en la API y se descuenta del límite del plan.</p>
+
+<div class="card">
+  <div class="label">Últimas consultas</div>
+  {% if s.recent %}
+  <table>
+    <tr><th>Fecha</th><th>Usuario</th><th>Modelo</th><th>Tokens (entrada / salida)</th><th>Costo (USD)</th><th>Conversación</th></tr>
+    {% for r in s.recent %}
+    <tr>
+      <td style="white-space:nowrap"><code>{{ r.ts }}</code></td>
+      <td>{{ r.user or "—" }}</td>
+      <td>{{ (r.models_used | join(", ")) if r.models_used else r.model }}</td>
+      <td>{{ "{:,}".format(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens) }} / {{ "{:,}".format(r.output_tokens) }}</td>
+      <td><b>${{ "%.4f" | format(r.cost_usd) }}</b></td>
+      <td>{% if r.conversation %}<a class="link" href="/diagnostico/{{ r.conversation }}">{{ r.conversation }}</a>{% else %}<span class="muted">CLI</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted" style="margin:0">Todavía no hay consultas registradas.</p>
+  {% endif %}
+</div>
+{% endblock %}

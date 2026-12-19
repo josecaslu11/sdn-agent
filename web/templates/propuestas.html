@@ -1,8 +1,21 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Propuestas de cambio</h2>
+<div class="page-head">
+  <h2>Propuestas de cambio</h2>
+  <p>Cada propuesta es un cambio que el agente quiere hacer. <b>Nada se aplica hasta que tú lo apruebes.</b></p>
+</div>
+
+<div class="card" style="padding:14px 18px">
+  <div class="legend">
+    <span><span class="badge b-warn">pendiente</span> esperando tu decisión</span>
+    <span><span class="badge b-ok">verificado</span> aplicado y comprobado</span>
+    <span><span class="badge b-err">fallo</span> no pasó la verificación</span>
+    <span><span class="badge b-mute">revertido / rechazado</span> ya no está activo</span>
+  </div>
+</div>
+
 {% if not items %}
-  <div class="card muted">No hay propuestas todavía.</div>
+  <div class="card muted">No hay propuestas todavía. Crea una desde Diagnóstico.</div>
 {% else %}
 <table>
   <tr><th>ID</th><th>Router</th><th>Estado</th><th>Autor</th><th>Motivo</th><th>Comandos</th><th>Acciones</th></tr>

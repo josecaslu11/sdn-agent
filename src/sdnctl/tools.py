@@ -151,8 +151,10 @@ async def traceroute(args: dict) -> dict:
 
 @tool("propose_change",
       "Registra una propuesta de corrección para aprobación humana. NO aplica nada en el router. "
-      "commands: comandos de configuración exactos; checks: lista de {router, command, expect} "
-      "donde command es show/ping/traceroute y expect es una regex sobre la salida.",
+      "commands: comandos de configuración exactos, SIN configure terminal ni end (el sistema entra "
+      "solo al modo de configuración); checks: lista de {router, command, expect, absent?} donde "
+      "command es show/ping/traceroute, expect es una regex que debe aparecer en la salida y absent "
+      "(opcional) una regex que NO debe aparecer. No uses lookarounds como (?!...).",
       {
           "type": "object",
           "properties": {
@@ -165,6 +167,7 @@ async def traceroute(args: dict) -> dict:
                       "router": {"type": "string"},
                       "command": {"type": "string"},
                       "expect": {"type": "string"},
+                      "absent": {"type": "string"},
                   },
                   "required": ["router", "command", "expect"],
               }},

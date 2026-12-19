@@ -1,0 +1,76 @@
+{# Tarjeta de una propuesta con sus botones. Variables: p, revertible, next_url #}
+{% set cls = {"pendiente": "b-warn", "verificado": "b-ok", "fallo_verificacion": "b-err",
+              "fallo_aplicacion": "b-err", "revertido": "b-mute", "rechazado": "b-mute"}.get(p.status, "b-mute") %}
+{% set explica = {"pendiente": "Falta tu decisión. Nada se ha aplicado al router.",
+                  "verificado": "El cambio está aplicado y la verificación pasó.",
+                  "fallo_verificacion": "El cambio se aplicó pero la verificación no pasó. Revisa la tabla y decide si revertir.",
+                  "fallo_aplicacion": "No se pudo aplicar el cambio. El router regresó al respaldo.",
+                  "revertido": "El router regresó al respaldo de antes del cambio.",
+                  "rechazado": "Descartaste esta propuesta. El router no cambió."}.get(p.status, "") %}
+<div class="card" id="p-{{ p.id }}">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+    <div>
+      <div class="label" style="margin:0">Propuesta del agente</div>
+      <a class="link" href="/propuestas/{{ p.id }}"><code>{{ p.id }}</code></a>
+    </div>
+    <dl class="kv">
+      <dt>Router</dt><dd><b>{{ p.router }}</b></dd>
+      <dt>Estado</dt><dd><span class="badge {{ cls }}">{{ p.status }}</span></dd>
+    </dl>
+  </div>
+  <p class="muted" style="margin:0 0 14px">{{ explica }}</p>
+
+  <div class="label">Comandos que se aplicarían</div>
+  <pre>{{ p.commands | join("\n") }}</pre>
+
+  <div class="label" style="margin-top:14px">Verificación</div>
+  {% if p.check_results %}
+  <table>
+    <tr><th>Router</th><th>Comando</th><th>Esperado</th><th>Resultado</th></tr>
+    {% for c in p.check_results %}
+    <tr>
+      <td>{{ c.router }}</td>
+      <td><code>{{ c.command }}</code></td>
+      <td><code>{{ c.expect }}</code>{% if c.absent %}<br><span class="muted">sin</span> <code>{{ c.absent }}</code>{% endif %}</td>
+      <td>{% if c.passed %}<span class="pass">PASÓ</span>{% else %}<span class="fail">FALLÓ</span>{% endif %}{% if c.attempts and c.attempts > 1 %}<br><span class="muted">intento {{ c.attempts }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% elif p.checks %}
+  <table>
+    <tr><th>Router</th><th>Comando</th><th>Esperado</th></tr>
+    {% for c in p.checks %}
+    <tr>
+      <td>{{ c.router }}</td>
+      <td><code>{{ c.command }}</code></td>
+      <td><code>{{ c.expect }}</code>{% if c.absent %}<br><span class="muted">sin</span> <code>{{ c.absent }}</code>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted" style="margin:0">Esta propuesta no tiene verificaciones.</p>
+  {% endif %}
+
+  <div style="margin-top:18px">
+    {% if p.status == "pendiente" %}
+      <form method="post" action="/propuestas/{{ p.id }}/approve" style="display:inline"
+            data-busy="Aplicando el cambio y verificando. Si es OSPF puede tardar hasta minuto y medio mientras la red converge..."
+            onsubmit="return confirm('¿Aplicar esta propuesta en {{ p.router }}?')">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button class="btn ok big">Aprobar y aplicar</button>
+      </form>
+      <form method="post" action="/propuestas/{{ p.id }}/reject" style="display:inline"
+            data-busy="Rechazando la propuesta...">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button class="btn danger big">Rechazar</button>
+      </form>
+    {% elif p.status in revertible %}
+      <form method="post" action="/propuestas/{{ p.id }}/rollback" style="display:inline"
+            data-busy="Revirtiendo al respaldo..."
+            onsubmit="return confirm('¿Revertir {{ p.router }} al respaldo de esta propuesta?')">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button class="btn dark big">Revertir al respaldo</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
